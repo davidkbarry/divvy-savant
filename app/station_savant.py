@@ -165,18 +165,30 @@ HOME_CSS = """
     text-align: center; font-size: 1.6rem; font-weight: 700;
     margin-bottom: 8px;
 }
-.home-label.lb-title { font-size: 2.2rem; margin-bottom: 4px; }
+.home-title.lb-title { margin-bottom: 4px; }   /* same size as the top title */
+.lb-subtitle {
+    text-align: center; font-size: 1rem; opacity: 0.7; margin-bottom: 12px;
+}
 </style>
 """
 
-# Homepage bottom half: "Leaders in the Neighborhood", one leaderboard per
-# region (regions come from `community_areas`). Ranked by arrivals +
-# departures over the last LEADER_DAYS days of loaded data.
-LEADER_DAYS = 30
+# Homepage bottom half: "Neighborhood Trends", one leaderboard per
+# region (regions come from `community_areas`) of stations trending up:
+# avg arrivals + departures per day over the last TREND_RECENT_DAYS loaded
+# days, compared with the avg per day over the last TREND_BASE_DAYS.
+# Stations need TREND_MIN_HISTORY_DAYS of history and a base avg of at
+# least TREND_MIN_BASE_PER_DAY (see q.region_trending()).
+TREND_RECENT_DAYS = 30
+TREND_BASE_DAYS = 365
+TREND_MIN_HISTORY_DAYS = 60
+TREND_MIN_BASE_PER_DAY = 2.0
 LEADER_TOP = 10
 # Card order: north to south.
 REGION_ORDER = ["North", "Northwest", "Central", "West", "Southwest",
                 "South", "Far South"]
+# Card headers. Keys are the `region` values in `community_areas`.
+REGION_LABELS = {region: f"{region} Side" for region in REGION_ORDER}
+REGION_LABELS["Central"] = "Downtown"
 
 LEADERS_CSS = """
 <style>
@@ -207,7 +219,10 @@ LEADERS_CSS = """
 }
 .lb-station a:hover { color: #267DA6; text-decoration: underline; }
 .lb-area { font-size: 0.8rem; opacity: 0.6; }
-.lb-total { font-weight: 700; font-variant-numeric: tabular-nums; }
+.lb-total {
+    font-weight: 700; font-variant-numeric: tabular-nums; text-align: right;
+}
+.lb-sub { font-size: 0.75rem; font-weight: 400; opacity: 0.6; }
 .lb-empty { padding: 10px 14px; opacity: 0.6; }
 </style>
 """
@@ -898,26 +913,36 @@ def leader_card(region, rows):
             f'target="_self">{html.escape(row.name)}</a>'
             f'<div class="lb-area">{html.escape(community_label(row.community))}'
             "</div></div>"
-            f'<div class="lb-total">{int(row.total):,}</div>'
+            '<div class="lb-total">'
+            f"{row.change * 100:+.0f}%"
+            f'<div class="lb-sub">{row.recent_per_day:.1f}/day '
+            f"vs. {row.base_per_day:.1f}</div></div>"
             "</div>"
             for row in rows.itertuples()
         )
     return (
         '<div class="lb-card">'
-        f'<div class="lb-head"><span>{html.escape(region)}</span>'
-        f'<span class="lb-head-note">last {LEADER_DAYS} days</span></div>'
+        f'<div class="lb-head"><span>{html.escape(REGION_LABELS[region])}</span>'
+        f'<span class="lb-head-note">last {TREND_RECENT_DAYS} vs. '
+        f"{TREND_BASE_DAYS} days</span></div>"
         f"{body}</div>"
     )
 
 
 def render_region_leaders():
     """
-    Homepage bottom half: one leaderboard per region, ranking stations by
-    arrivals + departures over the last LEADER_DAYS days of loaded data.
+    Homepage bottom half: one leaderboard per region of stations trending
+    up (avg per day over the last TREND_RECENT_DAYS vs. the last
+    TREND_BASE_DAYS loaded days).
     """
-    st.html(HOME_CSS + '<div class="home-label lb-title">'
-            "Leaders in the Neighborhood</div>")
-    leaders = q.region_leaders(LEADER_DAYS, LEADER_TOP)
+    st.html(HOME_CSS + '<div class="home-title lb-title">'
+            "Neighborhood Trends</div>"
+            '<div class="lb-subtitle">Stations with the biggest '
+            f"rise in activity over the last {TREND_RECENT_DAYS} days</div>")
+    leaders = q.region_trending(
+        TREND_RECENT_DAYS, TREND_BASE_DAYS, TREND_MIN_HISTORY_DAYS,
+        TREND_MIN_BASE_PER_DAY, LEADER_TOP,
+    )
     if leaders.empty:
         st.info("No region leaderboards yet: `community_areas` and "
                 "`station_community_areas` have no matching stations.")
@@ -929,12 +954,19 @@ def render_region_leaders():
     )
     st.html(LEADERS_CSS + f'<div class="lb-grid">{cards}</div>')
 
-    first, last = leaders["first_day"].iloc[0], leaders["last_day"].iloc[0]
+    row = leaders.iloc[0]
     st.caption(
-        f"Arrivals + departures from {fmt_date(first)} to {fmt_date(last)}, "
-        f"the last {LEADER_DAYS} days of loaded data. Regions are from the "
-        "Chicago Department of Public Health's 2010 map of city regions; "
-        "stations outside Chicago (e.g. Evanston) aren't in a region."
+        f"Avg arrivals + departures per day from "
+        f"{fmt_date(row['recent_first_day'])} to {fmt_date(row['last_day'])} "
+        f"(the last {TREND_RECENT_DAYS} days of loaded data), compared with "
+        f"the avg per day from {fmt_date(row['base_first_day'])} on (the last "
+        f"{TREND_BASE_DAYS} days). Stations that opened during that time are "
+        "averaged from their first trip. Only stations with at least "
+        f"{TREND_MIN_HISTORY_DAYS} days of history and "
+        f"{TREND_MIN_BASE_PER_DAY:g} arrivals + departures per day on average "
+        "are ranked. Regions are from the Chicago Department of Public "
+        "Health's 2010 map of city regions; stations outside Chicago (e.g. "
+        "Evanston) aren't in a region."
     )
 
 
