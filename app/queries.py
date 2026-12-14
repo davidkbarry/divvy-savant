@@ -13,8 +13,9 @@ from db import query
 
 @st.cache_data(ttl="1h")
 def station_list():
+    """Every station, with its location (for the homepage map)."""
     return query("""
-        SELECT station_id, name, is_retired
+        SELECT station_id, name, is_retired, lat, lon
         FROM all_stations
         ORDER BY name, station_id;
     """)
@@ -232,6 +233,48 @@ def hourly_counts(station_id):
         GROUP BY is_weekend, hour
         ORDER BY is_weekend, hour;
     """, {"sid": station_id})
+
+
+@st.cache_data(ttl="1h")
+def region_leaders(days=30, top=10):
+    """
+    Top stations in each region by arrivals + departures over the last
+    `days` days of loaded data (ending at the last day in
+    `station_daily_usage`). Stations outside every community area (e.g.
+    Evanston) have no region and aren't ranked.
+    Columns: region, rank, station_id, name, community, total, first_day,
+    last_day.
+    """
+    return query("""
+        WITH window_days AS (
+            SELECT MAX(usage_date) - (%(days)s - 1) AS first_day,
+                   MAX(usage_date)                  AS last_day
+            FROM station_daily_usage
+        ),
+        totals AS (
+            SELECT u.station_id,
+                   SUM(u.arrivals + u.departures) AS total
+            FROM station_daily_usage u, window_days w
+            WHERE u.usage_date BETWEEN w.first_day AND w.last_day
+            GROUP BY u.station_id
+        ),
+        ranked AS (
+            SELECT c.region, t.station_id, a.name, c.community, t.total,
+                   ROW_NUMBER() OVER (
+                       PARTITION BY c.region
+                       ORDER BY t.total DESC, a.name
+                   ) AS rank
+            FROM totals t
+            JOIN station_community_areas sca USING (station_id)
+            JOIN community_areas c USING (area_number)
+            JOIN all_stations a USING (station_id)
+        )
+        SELECT r.region, r.rank, r.station_id, r.name, r.community, r.total,
+               w.first_day, w.last_day
+        FROM ranked r, window_days w
+        WHERE r.rank <= %(top)s
+        ORDER BY r.region, r.rank;
+    """, {"days": days, "top": top})
 
 
 @st.cache_data(ttl="1h")

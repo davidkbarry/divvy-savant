@@ -8,13 +8,15 @@ Usage (from the project folder):
 
 With no option: copies the app tables (run by monthly_refresh.py as its
 last step, after build_app_tables.py). Only trips from NEON_START on:
-    all_stations         copied as a table (a view locally)
-    trips_matched        trips with `started_at` on/after NEON_START
-    trips                only `ride_id`, `start_lat`, `start_lng`,
-                         `end_lat`, `end_lng` (q.recent_trips() joins
-                         `trips` for trip coordinates), same trips
-    station_daily_usage  `usage_date` on/after NEON_START
-    station_percentiles  all rows
+    all_stations             copied as a table (a view locally)
+    trips_matched            trips with `started_at` on/after NEON_START
+    trips                    only `ride_id`, `start_lat`, `start_lng`,
+                             `end_lat`, `end_lng` (q.recent_trips() joins
+                             `trips` for trip coordinates), same trips
+    station_daily_usage      `usage_date` on/after NEON_START
+    station_percentiles      all rows
+    community_areas          all rows (from load_community_areas.py)
+    station_community_areas  all rows (from load_community_areas.py)
 Each table is copied into `<table>__new` and indexed; then all of them
 replace the old tables in one transaction, so the app keeps working
 during the copy and never sees a mix of old and new tables.
@@ -92,6 +94,23 @@ APP_TABLES = [
         "columns": None,
         "where": "",
         "indexes": ["ALTER TABLE {t} ADD PRIMARY KEY (station_id)"],
+    },
+    {
+        "name": "community_areas",
+        "source": "community_areas",
+        "columns": None,
+        "where": "",
+        "indexes": ["ALTER TABLE {t} ADD PRIMARY KEY (area_number)"],
+    },
+    {
+        "name": "station_community_areas",
+        "source": "station_community_areas",
+        "columns": None,
+        "where": "",
+        "indexes": [
+            "ALTER TABLE {t} ADD PRIMARY KEY (station_id)",
+            "CREATE INDEX ON {t} (area_number)",
+        ],
     },
 ]
 
@@ -231,11 +250,11 @@ def copy_app_tables():
                 "SELECT pg_size_pretty(pg_total_relation_size(%s::regclass));",
                 (spec["name"],),
             ).fetchone()[0]
-            print(f"{spec['name']:<22}{size}")
+            print(f"{spec['name']:<26}{size}")
         db_size = neon.execute(
             "SELECT pg_size_pretty(pg_database_size(current_database()));"
         ).fetchone()[0]
-        print(f"{'whole database':<22}{db_size}")
+        print(f"{'whole database':<26}{db_size}")
 
 
 # --------------------------------------------------

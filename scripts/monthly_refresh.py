@@ -11,8 +11,10 @@ Steps (stops at the first failure):
     1. Load the month's CSV into `trips`
        (stops without loading if >1% of trips start outside the month)
     2. build_station_matches.py  -> rebuilds `station_matches`
-    3. build_app_tables.py       -> rebuilds `trips_matched`, `station_daily_usage`
-    4. copy_to_neon.py           -> copies the app tables to Neon (hosted app)
+    3. load_community_areas.py   -> rebuilds `community_areas`,
+                                    `station_community_areas`
+    4. build_app_tables.py       -> rebuilds `trips_matched`, `station_daily_usage`
+    5. copy_to_neon.py           -> copies the app tables to Neon (hosted app)
 """
 
 import re
@@ -43,6 +45,15 @@ COLUMNS = """
     end_lng,
     member_casual
 """
+
+# Steps 2 onward: (step number, script in scripts\).
+SCRIPT_STEPS = [
+    (2, "build_station_matches.py"),
+    (3, "load_community_areas.py"),
+    (4, "build_app_tables.py"),
+    (5, "copy_to_neon.py"),
+]
+TOTAL_STEPS = 1 + len(SCRIPT_STEPS)
 
 
 # --------------------------------------------------
@@ -79,7 +90,7 @@ print("=" * 55)
 # 1. Load the CSV into `trips`
 # --------------------------------------------------
 
-print(f"\n[1/4] Loading {csv_path.name} into trips...")
+print(f"\n[1/{TOTAL_STEPS}] Loading {csv_path.name} into trips...")
 step_start = time.time()
 
 with psycopg.connect(
@@ -163,15 +174,11 @@ print(f"Step time: {time.time() - step_start:.0f}s")
 
 
 # --------------------------------------------------
-# 2-4. Rebuild matching and app tables, copy to Neon
+# 2-5. Rebuild matching, community areas and app tables, copy to Neon
 # --------------------------------------------------
 
-for step, script in [
-    (2, "build_station_matches.py"),
-    (3, "build_app_tables.py"),
-    (4, "copy_to_neon.py"),
-]:
-    print(f"\n[{step}/4] Running {script}...")
+for step, script in SCRIPT_STEPS:
+    print(f"\n[{step}/{TOTAL_STEPS}] Running {script}...")
     step_start = time.time()
 
     result = subprocess.run(

@@ -1,5 +1,6 @@
 """
 Station Savant: one page per station, picked with ?station=<station_id>.
+With no ?station=, the homepage (station selector) is shown.
 
 Run from the project folder:
     .\\.venv\\Scripts\\python.exe -m streamlit run app\\station_savant.py
@@ -8,10 +9,12 @@ Each page section is a render_* function; main() decides the layout.
 Fonts come from .streamlit\\config.toml ([theme] font = Roboto Condensed).
 """
 
+import base64
 import html
 import math
 from datetime import timedelta
 from pathlib import Path
+from urllib.parse import quote
 
 import altair as alt
 import keyring
@@ -91,8 +94,6 @@ RUSH_HOUR_LABEL = "7–9am or 4–6pm"
 LOGO_PATH = Path(__file__).parent / "assets" / "divvy_savant_logo_underconst.png"
 LOGO_WIDTH = 320
 
-FAVICON_PATH = Path(__file__).parent / "assets" / "divvy_savant_favicon.png"
-
 # Left card: a fixed (not draggable or zoomable) map of the station's
 # location, above the station name.
 LOCATION_MAP_HEIGHT = 200
@@ -143,9 +144,77 @@ TRIP_MAP_DIRECTIONS = {
 # Most suggestions shown under the search bar.
 MAX_SEARCH_SUGGESTIONS = 10
 
+# Homepage map: every station as a dot; clicking one opens its page.
+# Starts centered on Chicago; can be dragged and zoomed.
+HOME_MAP_HEIGHT = 260
+HOME_MAP_CENTER = (41.89, -87.65)   # (lat, lon)
+HOME_MAP_ZOOM = 11.3
+HOME_DOT_METERS = 15
+HOME_DOT_MIN_PX, HOME_DOT_MAX_PX = 1.5, 4
+ACTIVE_STATION_COLOR = [38, 125, 166, 210]   # #267DA6
+RETIRED_STATION_COLOR = [150, 150, 150, 150]
+
+# Homepage title and the labels above the search bar and the map.
+HOME_CSS = """
+<style>
+.home-title {
+    text-align: center; font-size: 3rem; font-weight: 700;
+    line-height: 1.2; margin: 8px 0 20px 0;
+}
+.home-label {
+    text-align: center; font-size: 1.6rem; font-weight: 700;
+    margin-bottom: 8px;
+}
+.home-label.lb-title { font-size: 2.2rem; margin-bottom: 4px; }
+</style>
+"""
+
+# Homepage bottom half: "Leaders in the Neighborhood", one leaderboard per
+# region (regions come from `community_areas`). Ranked by arrivals +
+# departures over the last LEADER_DAYS days of loaded data.
+LEADER_DAYS = 30
+LEADER_TOP = 10
+# Card order: north to south.
+REGION_ORDER = ["North", "Northwest", "Central", "West", "Southwest",
+                "South", "Far South"]
+
+LEADERS_CSS = """
+<style>
+.lb-grid {
+    display: grid; gap: 16px;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+}
+.lb-card { border: 1px solid #267DA6; }
+.lb-head {
+    display: flex; justify-content: space-between; align-items: baseline;
+    padding: 8px 14px;
+    background: #267DA6; color: #ffffff;
+    font-size: 1.25rem; font-weight: 700;
+}
+.lb-head-note { font-size: 0.85rem; font-weight: 400; opacity: 0.9; }
+.lb-row {
+    display: grid; grid-template-columns: 24px 1fr auto;
+    column-gap: 10px; align-items: center;
+    padding: 6px 14px;
+    border-bottom: 1px solid rgba(128, 128, 128, 0.15);
+}
+.lb-row:last-child { border-bottom: none; }
+.lb-rank { opacity: 0.6; font-variant-numeric: tabular-nums; }
+.lb-station { min-width: 0; }
+.lb-station a {
+    display: block; color: inherit; text-decoration: none;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.lb-station a:hover { color: #267DA6; text-decoration: underline; }
+.lb-area { font-size: 0.8rem; opacity: 0.6; }
+.lb-total { font-weight: 700; font-variant-numeric: tabular-nums; }
+.lb-empty { padding: 10px 14px; opacity: 0.6; }
+</style>
+"""
+
 # Page-wide CSS:
 # - The three cards in the top row stretch to the same height.
-# - The search bar sits above everything, so its suggestions overlay the
+# - The search bars sit above everything, so their suggestions overlay the
 #   page instead of pushing it down.
 PAGE_CSS = """
 <style>
@@ -168,28 +237,10 @@ PAGE_CSS = """
     border-color: #267DA6 !important;
 }
 .st-key-card_middle h3, .st-key-card_right h3 { text-align: center; }
-.st-key-station_search {
+.st-key-station_search, .st-key-home_search {
     position: relative; z-index: 1000; overflow: visible;
 }
 </style>
-"""
-
-# Footer at the bottom of every page.
-FOOTER_HTML = """
-<style>
-.site-footer {
-    margin-top: 48px; padding-top: 12px;
-    border-top: 1px solid rgba(128, 128, 128, 0.3);
-    text-align: center; font-size: 0.8rem; opacity: 0.65;
-}
-.site-footer a { color: inherit; }
-</style>
-<div class="site-footer">
-  Not an official Divvy or CDOT website. All data from Divvy
-  (<a href="https://divvybikes.com/system-data" target="_blank"
-      rel="noopener">https://divvybikes.com/system-data</a>).
-  Made by David Barry.
-</div>
 """
 
 # --------------------------------------------------
@@ -220,7 +271,7 @@ STATION_SEARCH_CSS = """
     display: flex; align-items: center; gap: 8px;
     padding: 7px 16px;
     border: 1px solid var(--st-border-color, rgba(128, 128, 128, 0.4));
-    border-radius: 999px;
+    border-radius: 0;   /* square, like the station page cards */
     background: var(--st-secondary-background-color, #f0f2f6);
 }
 .ss-box:focus-within { border-color: var(--st-primary-color, #ff4b4b); }
@@ -243,12 +294,12 @@ STATION_SEARCH_CSS = """
     background: var(--st-background-color, #ffffff);
     color: var(--st-text-color, #31333f);
     border: 1px solid var(--st-border-color, rgba(128, 128, 128, 0.4));
-    border-radius: 12px;
+    border-radius: 0;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
 }
 .ss-list[hidden] { display: none; }
 .ss-list li {
-    padding: 6px 10px; border-radius: 8px; cursor: pointer;
+    padding: 6px 10px; cursor: pointer;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .ss-list li.active {
@@ -697,34 +748,219 @@ def station_labels():
     }
 
 
-def render_top_bar():
+def station_search_box(key, labels):
+    """A station search bar. Returns the picked station_id, or None."""
+    result = station_search(
+        key=key,
+        data={
+            "stations": [[sid, label] for sid, label in labels.items()],
+            "max": MAX_SEARCH_SUGGESTIONS,
+        },
+        on_selected_change=lambda: None,
+    )
+    return getattr(result, "selected", None)
+
+
+@st.cache_data
+def logo_data_uri():
+    """The logo as a data URI, so it can go inside a link."""
+    data = base64.b64encode(LOGO_PATH.read_bytes()).decode()
+    return f"data:image/png;base64,{data}"
+
+
+def render_logo():
+    """Logo, linked to the homepage (the app with no ?station=)."""
+    if not LOGO_PATH.exists():
+        return
+    st.html(
+        # inline-block keeps the clickable area to the logo's own size.
+        '<a href="./" title="Go to the homepage" '
+        'style="display: inline-block; line-height: 0;">'
+        f'<img src="{logo_data_uri()}" width="{LOGO_WIDTH}" '
+        'alt="Divvy Savant" style="display: block;"></a>'
+    )
+
+
+def render_top_bar(labels):
     """
-    Logo at the top left; search bar at the top right, with suggestions as
-    you type. Picking a suggestion sets ?station=. Returns (station_id or
-    None, the ?station= value as given).
+    Logo at the top left. On a station page, a search bar at the top right
+    (the homepage has its own, larger station selector instead). Picking a
+    suggestion sets ?station=. Returns (station_id or None, the ?station=
+    value as given).
     """
-    labels = station_labels()
     current = st.query_params.get("station")
+    on_station_page = current in labels
 
     logo_col, search_col = st.columns([3, 1], vertical_alignment="center")
     with logo_col:
-        if LOGO_PATH.exists():
-            st.image(str(LOGO_PATH), width=LOGO_WIDTH)
-    with search_col:
-        result = station_search(
-            key="station_search",
-            data={
-                "stations": [[sid, label] for sid, label in labels.items()],
-                "max": MAX_SEARCH_SUGGESTIONS,
-            },
-            on_selected_change=lambda: None,
-        )
+        render_logo()
+    picked = None
+    if on_station_page:
+        with search_col:
+            picked = station_search_box("station_search", labels)
 
-    picked = getattr(result, "selected", None)
     if picked in labels and picked != current:
         st.query_params["station"] = picked
         current = picked
     return (current if current in labels else None), current
+
+
+# --------------------------------------------------
+# Homepage: station selector (top half)
+# --------------------------------------------------
+
+def home_map_key():
+    """
+    Widget key for the homepage map. It changes after each pick, so the
+    map starts with nothing selected when the user comes back to the
+    homepage (otherwise clicking the same station again would do nothing).
+    """
+    return f"home_map_{st.session_state.get('home_map_picks', 0)}"
+
+
+def open_station_from_map():
+    """Homepage map click: open the clicked station's page."""
+    event = st.session_state.get(home_map_key())
+    try:
+        objects = event.selection.objects
+    except AttributeError:
+        return
+    for layer_id in ("active_stations", "retired_stations"):
+        hits = objects.get(layer_id) or []
+        if hits:
+            st.query_params["station"] = hits[0]["station_id"]
+            st.session_state.home_map_picks = (
+                st.session_state.get("home_map_picks", 0) + 1
+            )
+            return
+
+
+def render_station_picker_map(labels):
+    """
+    Every station as a dot (active blue, retired grey, drawn underneath).
+    Hover shows the name; clicking a dot opens that station's page.
+    """
+    stations = q.station_list().dropna(subset=["lat", "lon"]).copy()
+    stations["label"] = stations["station_id"].map(labels)
+    stations["is_retired"] = stations["is_retired"].fillna(False).astype(bool)
+    stations = stations[["station_id", "label", "lat", "lon", "is_retired"]]
+
+    def layer(layer_id, rows, color):
+        return pdk.Layer(
+            "ScatterplotLayer", rows, id=layer_id,
+            get_position=["lon", "lat"],
+            get_radius=HOME_DOT_METERS, radius_units="meters",
+            radius_min_pixels=HOME_DOT_MIN_PX,
+            radius_max_pixels=HOME_DOT_MAX_PX,
+            get_fill_color=color,
+            stroked=True, get_line_color=[255, 255, 255],
+            line_width_min_pixels=1, line_width_max_pixels=1,
+            pickable=True, auto_highlight=True,
+        )
+
+    lat, lon = HOME_MAP_CENTER
+    st.pydeck_chart(
+        pdk.Deck(
+            layers=[
+                layer("retired_stations", stations[stations["is_retired"]],
+                      RETIRED_STATION_COLOR),
+                layer("active_stations", stations[~stations["is_retired"]],
+                      ACTIVE_STATION_COLOR),
+            ],
+            initial_view_state=pdk.ViewState(
+                latitude=lat, longitude=lon, zoom=HOME_MAP_ZOOM,
+            ),
+            map_style="dark" if theme_type() == "dark" else "light",
+            tooltip={"text": "{label}"},
+        ),
+        height=HOME_MAP_HEIGHT,
+        key=home_map_key(),
+        on_select=open_station_from_map,
+        selection_mode="single-object",
+    )
+
+
+def community_label(community):
+    """'LINCOLN PARK' -> 'Lincoln Park' (and 'MCKINLEY PARK' -> 'McKinley Park')."""
+    return community.title().replace("Mck", "McK")
+
+
+def leader_card(region, rows):
+    """One region's leaderboard, as HTML."""
+    if rows.empty:
+        body = '<div class="lb-empty">No trips in this period.</div>'
+    else:
+        body = "".join(
+            '<div class="lb-row">'
+            f'<div class="lb-rank">{row.rank}</div>'
+            '<div class="lb-station">'
+            f'<a href="?station={html.escape(quote(row.station_id))}" '
+            f'target="_self">{html.escape(row.name)}</a>'
+            f'<div class="lb-area">{html.escape(community_label(row.community))}'
+            "</div></div>"
+            f'<div class="lb-total">{int(row.total):,}</div>'
+            "</div>"
+            for row in rows.itertuples()
+        )
+    return (
+        '<div class="lb-card">'
+        f'<div class="lb-head"><span>{html.escape(region)}</span>'
+        f'<span class="lb-head-note">last {LEADER_DAYS} days</span></div>'
+        f"{body}</div>"
+    )
+
+
+def render_region_leaders():
+    """
+    Homepage bottom half: one leaderboard per region, ranking stations by
+    arrivals + departures over the last LEADER_DAYS days of loaded data.
+    """
+    st.html(HOME_CSS + '<div class="home-label lb-title">'
+            "Leaders in the Neighborhood</div>")
+    leaders = q.region_leaders(LEADER_DAYS, LEADER_TOP)
+    if leaders.empty:
+        st.info("No region leaderboards yet: `community_areas` and "
+                "`station_community_areas` have no matching stations.")
+        return
+
+    cards = "".join(
+        leader_card(region, leaders[leaders["region"] == region])
+        for region in REGION_ORDER
+    )
+    st.html(LEADERS_CSS + f'<div class="lb-grid">{cards}</div>')
+
+    first, last = leaders["first_day"].iloc[0], leaders["last_day"].iloc[0]
+    st.caption(
+        f"Arrivals + departures from {fmt_date(first)} to {fmt_date(last)}, "
+        f"the last {LEADER_DAYS} days of loaded data. Regions are from the "
+        "Chicago Department of Public Health's 2010 map of city regions; "
+        "stations outside Chicago (e.g. Evanston) aren't in a region."
+    )
+
+
+def render_home(labels, requested):
+    """
+    Homepage. Top half: station selector (search bar, with a map next to
+    it). Bottom half: region leaderboards.
+    """
+    st.html(HOME_CSS + '<div class="home-title">Search for a Divvy Station</div>')
+    if requested:
+        st.warning(f"No station with ID `{requested}`.")
+
+    search_col, map_col = st.columns(2, gap="large")
+    with search_col:
+        st.html(HOME_CSS + '<div class="home-label">Search by name</div>')
+        picked = station_search_box("home_search", labels)
+    with map_col:
+        st.html(HOME_CSS + '<div class="home-label">Or find it on the map</div>')
+        render_station_picker_map(labels)
+
+    if picked in labels:
+        st.query_params["station"] = picked
+        st.rerun()
+
+    st.divider()
+    render_region_leaders()
 
 
 # --------------------------------------------------
@@ -1238,17 +1474,14 @@ def render_daily_usage(station_id, end_day, n_days=100):
 # --------------------------------------------------
 
 def main():
-    st.set_page_config(page_title="Divvy Savant", layout="wide",
-                   initial_sidebar_state="collapsed",
-                   page_icon=str(FAVICON_PATH))
+    st.set_page_config(page_title="Station Savant", layout="wide",
+                       initial_sidebar_state="collapsed")
 
     st.html(PAGE_CSS)
-    station_id, requested = render_top_bar()
+    labels = station_labels()
+    station_id, requested = render_top_bar(labels)
     if station_id is None:
-        st.title("Station Savant")
-        if requested:
-            st.warning(f"No station with ID `{requested}`.")
-        st.info("Search for a station in the bar at the top right.")
+        render_home(labels, requested)
         return
 
     info = q.station_info(station_id)
@@ -1309,5 +1542,5 @@ def main():
     st.subheader("Daily usage, last 100 days")
     render_daily_usage(station_id, end_day=data_end)
 
+
 main()
-st.html(FOOTER_HTML)
