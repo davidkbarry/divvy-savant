@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Divvy Savant</title>
+
+<!-- Roboto Condensed: the same font as the Streamlit app. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto+Condensed:wght@400;700&display=swap">
+<!-- MapLibre draws the station map. -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+
+<style>
+  :root {
+    --ink: #1d2433;
+    --muted: #6b7385;
+    --line: #d5dde3;
+    --soft: #f2f5f7;
+    --blue: #267DA6;
+    --retired: #969696;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "Roboto Condensed", "Arial Narrow", sans-serif;
+    color: var(--ink);
+    background: #fff;
+  }
+  a { color: var(--blue); }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 0 24px; }
+
+  /* Top bar: logo left, page links right. */
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 16px; padding-top: 24px; padding-bottom: 8px;
+  }
+  .brand { display: inline-block; line-height: 0; }
+  .brand img { width: 320px; max-width: 70vw; }
+  .brand-text { font-size: 2rem; font-weight: 700; color: var(--blue); line-height: 1.2; }
+  .nav { display: flex; gap: 20px; font-size: 1.1rem; font-weight: 700; }
+  .nav a { color: var(--ink); text-decoration: none; padding-bottom: 2px; }
+  .nav a:hover { color: var(--blue); }
+  .nav a.on { color: var(--blue); border-bottom: 3px solid var(--blue); }
+
+  h1 { text-align: center; font-size: 3rem; line-height: 1.2; margin: 32px 0 20px; }
+  h2 { text-align: center; font-size: 1.6rem; margin: 0 0 8px; }
+  .sub { text-align: center; color: var(--muted); margin: -12px 0 16px; }
+  .caption { color: var(--muted); font-size: 0.85rem; line-height: 1.45; margin-top: 12px; }
+
+  /* Search (left) and map (right). */
+  .search-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 48px;
+    align-items: start;
+  }
+  .ss-wrap { position: relative; }
+  .ss-box {
+    display: flex; align-items: center; gap: 8px; padding: 10px 16px;
+    border: 1px solid var(--line); background: var(--soft);
+  }
+  .ss-box:focus-within { border-color: var(--blue); }
+  .ss-box svg {
+    width: 16px; height: 16px; flex: none; fill: none;
+    stroke: var(--ink); stroke-width: 2.2; stroke-linecap: round; opacity: 0.6;
+  }
+  .ss-box input {
+    flex: 1; min-width: 0; border: 0; outline: 0; background: transparent;
+    font: inherit; font-size: 1.05rem; color: var(--ink);
+  }
+  .ss-list {
+    position: absolute; z-index: 10; top: calc(100% + 6px); left: 0; right: 0;
+    max-height: 360px; overflow-y: auto; margin: 0; padding: 4px;
+    list-style: none; background: #fff; border: 1px solid var(--line);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  }
+  .ss-list li {
+    padding: 7px 10px; cursor: pointer;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .ss-list li.active { background: var(--soft); }
+  .ss-list li.empty { color: var(--muted); cursor: default; }
+  .ss-list li .retired { color: var(--muted); }
+  #map { height: 300px; border: 1px solid var(--line); }
+
+  hr { border: 0; border-top: 1px solid var(--line); margin: 40px 0 0; }
+
+  /* Neighborhood Trends: one card per Region. */
+  .lb-grid {
+    display: grid; gap: 16px;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  }
+  .lb-card { border: 1px solid var(--blue); }
+  .lb-head {
+    display: flex; justify-content: space-between; align-items: baseline;
+    padding: 8px 14px; background: var(--blue); color: #fff;
+    font-size: 1.25rem; font-weight: 700;
+  }
+  .lb-head small { font-size: 0.85rem; font-weight: 400; opacity: 0.9; }
+  .lb-row {
+    display: grid; grid-template-columns: 24px 1fr auto; column-gap: 10px;
+    align-items: center; padding: 6px 14px;
+    border-bottom: 1px solid rgba(128, 128, 128, 0.15);
+  }
+  .lb-row:last-child { border-bottom: 0; }
+  .lb-rank { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .lb-station { min-width: 0; }
+  .lb-station a {
+    display: block; color: inherit; text-decoration: none;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .lb-station a:hover { color: var(--blue); text-decoration: underline; }
+  .lb-area, .lb-sub { font-size: 0.8rem; color: var(--muted); }
+  .lb-total { font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+  .lb-sub { font-size: 0.75rem; font-weight: 400; }
+  .lb-empty { padding: 10px 14px; color: var(--muted); }
+
+  footer { color: var(--muted); font-size: 0.8rem; padding: 32px 0 40px; }
+
+  @media (max-width: 800px) {
+    h1 { font-size: 2.2rem; }
+    .search-grid { grid-template-columns: 1fr; gap: 28px; }
+    .topbar { flex-direction: column; align-items: flex-start; }
+  }
+</style>
+</head>
+<body>
+
+<header class="wrap topbar">
+  <a class="brand" href="./" title="Go to the homepage">
+    <!-- Copy app\assets\divvy_savant_logo_underconst.png to web\assets\.
+         If it's missing, the name shows as text instead. -->
+    <img src="assets/divvy_savant_logo_underconst.png" alt="Divvy Savant"
+         onerror="this.hidden = true; this.nextElementSibling.hidden = false;">
+    <span class="brand-text" hidden>Divvy Savant</span>
+  </a>
+  <nav class="nav">
+    <a class="on" href="./">Home</a>
+    <a href="station_map/">Station Map</a>
+  </nav>
+</header>
+
+<main class="wrap">
+  <h1>Search for a Divvy Station</h1>
+  <div class="search-grid">
+    <div>
+      <h2>Search by name</h2>
+      <div class="ss-wrap">
+        <div class="ss-box">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="10.5" cy="10.5" r="6.5"></circle>
+            <line x1="15.5" y1="15.5" x2="21" y2="21"></line>
+          </svg>
+          <input id="search" type="text" placeholder="Search stations"
+                 autocomplete="off" spellcheck="false" aria-label="Search stations"
+                 role="combobox" aria-expanded="false" aria-controls="suggestions">
+        </div>
+        <ul class="ss-list" id="suggestions" role="listbox" hidden></ul>
+      </div>
+    </div>
+    <div>
+      <h2>Or find it on the map</h2>
+      <div id="map"></div>
+    </div>
+  </div>
+
+  <hr>
+
+  <h1>Neighborhood Trends</h1>
+  <p class="sub" id="trends-sub">Stations with the biggest rise in activity</p>
+  <div class="lb-grid" id="trends"></div>
+  <p class="caption" id="trends-caption"></p>
+</main>
+
+<footer class="wrap">
+  Trip data: Divvy (Lyft Bikes and Scooters). Docked trips only. Station
+  pages open in the Streamlit app for now.
+</footer>
+
+<script>
+// --------------------------------------------------
+// Settings
+// --------------------------------------------------
+
+// Station pages are still in the Streamlit app.
+const STATION_PAGE_URL = "https://divvy-savant.streamlit.app/?station=";
+
+const STATIONS_URL = "station_map/json/stations.json";  // export_station_map_json.py
+const TRENDS_URL = "json/trends.json";                  // export_homepage_json.py
+const BASEMAP = "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json";
+const MAX_SUGGESTIONS = 10;
+
+// Card order (north to south) and headers. Keys are the `region` values in
+// `community_areas`. Same as REGION_ORDER / REGION_LABELS in station_savant.py.
+const REGION_ORDER = ["North", "Northwest", "Central", "West", "Southwest",
+                      "South", "Far South"];
+const REGION_LABELS = Object.fromEntries(REGION_ORDER.map(r => [r, `${r} Side`]));
+REGION_LABELS.Central = "Downtown";
+
+const stationUrl = id => STATION_PAGE_URL + encodeURIComponent(id);
+
+// "2026-11-30" -> "Nov 30, 2026" (parsed by hand, so no time zone shift).
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function fmtDate(iso) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return `${MONTHS[m - 1]} ${d}, ${y}`;
+}
+
+// Small helper: create an element with a class and text.
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+// --------------------------------------------------
+// Station search
+// --------------------------------------------------
+// Every typed word must appear in the name; an exact station_id also
+// matches. Names that start with the first word come first. Same rules as
+// the Streamlit search bar.
+
+function setupSearch(stations) {
+  const input = document.getElementById("search");
+  const list = document.getElementById("suggestions");
+  let shown = [];
+  let active = -1;
+
+  function search(text) {
+    const words = text.toLowerCase().replace(/&/g, " ").split(/\s+/).filter(Boolean);
+    if (!words.length) return [];
+    const typed = text.trim();
+    const hits = stations.filter(s =>
+      s.station_id === typed || words.every(w => s.lower.includes(w)));
+    const starts = hits.filter(s => s.lower.startsWith(words[0]));
+    const rest = hits.filter(s => !s.lower.startsWith(words[0]));
+    return starts.concat(rest).slice(0, MAX_SUGGESTIONS);
+  }
+
+  function close() {
+    list.hidden = true;
+    input.setAttribute("aria-expanded", "false");
+    shown = [];
+    active = -1;
+  }
+
+  function render() {
+    list.replaceChildren();
+    if (!input.value.trim()) { close(); return; }
+    shown = search(input.value);
+    if (!shown.length) list.append(el("li", "empty", "No matching stations"));
+    shown.forEach((s, i) => {
+      const li = el("li", i === active ? "active" : "", s.name);
+      li.setAttribute("role", "option");
+      if (s.is_retired) li.append(" ", el("span", "retired", "(retired)"));
+      // mousedown (not click) so it fires before the input loses focus.
+      li.addEventListener("mousedown", e => { e.preventDefault(); open(s); });
+      li.addEventListener("mouseenter", () => setActive(i));
+      list.append(li);
+    });
+    list.hidden = false;
+    input.setAttribute("aria-expanded", "true");
+  }
+
+  function setActive(i) {
+    active = i;
+    [...list.children].forEach((li, j) => li.classList.toggle("active", j === active));
+    if (list.children[active]) list.children[active].scrollIntoView({ block: "nearest" });
+  }
+
+  function open(s) { window.location.href = stationUrl(s.station_id); }
+
+  input.addEventListener("input", () => { active = -1; render(); });
+  input.addEventListener("focus", render);
+  input.addEventListener("blur", close);
+  input.addEventListener("keydown", e => {
+    if (e.key === "ArrowDown" && shown.length) {
+      e.preventDefault(); setActive((active + 1) % shown.length);
+    } else if (e.key === "ArrowUp" && shown.length) {
+      e.preventDefault(); setActive((active - 1 + shown.length) % shown.length);
+    } else if (e.key === "Enter" && shown.length) {
+      e.preventDefault(); open(shown[Math.max(active, 0)]);
+    } else if (e.key === "Escape") {
+      input.value = ""; close();
+    }
+  });
+}
+
+// --------------------------------------------------
+// Station map: every station as a dot; click opens its page
+// --------------------------------------------------
+// This page uses a MapLibre circle layer (MapLibre draws the dots itself),
+// unlike the Station Map page, which draws its dots with D3.
+
+function setupMap(stations) {
+  const map = new maplibregl.Map({
+    container: "map",
+    style: BASEMAP,
+    center: [-87.65, 41.89],
+    zoom: 10.6,
+    attributionControl: { compact: true },
+  });
+  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+  map.scrollZoom.disable();  // so scrolling the page doesn't zoom the map
+  map.on("click", () => map.scrollZoom.enable());
+
+  const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 8 });
+
+  map.on("load", () => {
+    map.addSource("stations", {
+      type: "geojson",
+      data: {
+        type: "FeatureCollection",
+        features: stations.map(s => ({
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [s.lon, s.lat] },
+          properties: { station_id: s.station_id, name: s.name, is_retired: s.is_retired },
+        })),
+      },
+    });
+    map.addLayer({
+      id: "stations",
+      type: "circle",
+      source: "stations",
+      paint: {
+        // Bigger dots as you zoom in.
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 2, 13, 4, 16, 7],
+        "circle-color": ["case", ["get", "is_retired"], "#969696", "#267DA6"],
+        "circle-opacity": ["case", ["get", "is_retired"], 0.6, 0.85],
+        "circle-stroke-color": "#ffffff",
+        "circle-stroke-width": 1,
+      },
+    });
+
+    map.on("mouseenter", "stations", e => {
+      map.getCanvas().style.cursor = "pointer";
+      const f = e.features[0];
+      const name = f.properties.name + (f.properties.is_retired ? " (retired)" : "");
+      popup.setLngLat(f.geometry.coordinates).setText(name).addTo(map);
+    });
+    map.on("mouseleave", "stations", () => {
+      map.getCanvas().style.cursor = "";
+      popup.remove();
+    });
+    map.on("click", "stations", e => {
+      window.location.href = stationUrl(e.features[0].properties.station_id);
+    });
+  });
+}
+
+// --------------------------------------------------
+// Neighborhood Trends
+// --------------------------------------------------
+
+function renderTrends(t) {
+  const grid = document.getElementById("trends");
+  document.getElementById("trends-sub").textContent =
+    `Stations with the biggest rise in activity over the last ${t.recent_days} days`;
+
+  for (const region of REGION_ORDER) {
+    const rows = t.regions[region] || [];
+    const card = el("div", "lb-card");
+    const head = el("div", "lb-head");
+    head.append(el("span", "", REGION_LABELS[region]),
+                el("small", "", `last ${t.recent_days} vs. ${t.base_days} days`));
+    card.append(head);
+
+    if (!rows.length) card.append(el("div", "lb-empty", "No trips in this period."));
+    for (const r of rows) {
+      const row = el("div", "lb-row");
+      const station = el("div", "lb-station");
+      const link = el("a", "", r.name);
+      link.href = stationUrl(r.station_id);
+      station.append(link, el("div", "lb-area", r.community));
+
+      const total = el("div", "lb-total", `${r.change >= 0 ? "+" : ""}${Math.round(r.change * 100)}%`);
+      total.append(el("div", "lb-sub",
+        `${r.recent_per_day.toFixed(1)}/day vs. ${r.base_per_day.toFixed(1)}`));
+
+      row.append(el("div", "lb-rank", r.rank), station, total);
+      card.append(row);
+    }
+    grid.append(card);
+  }
+
+  document.getElementById("trends-caption").textContent =
+    `Avg arrivals + departures per day from ${fmtDate(t.recent_first_day)} to ` +
+    `${fmtDate(t.last_day)} (the last ${t.recent_days} days of loaded data), ` +
+    `compared with the avg per day from ${fmtDate(t.base_first_day)} on (the last ` +
+    `${t.base_days} days). Stations that opened during that time are averaged from ` +
+    `their first trip. Only stations with at least ${t.min_history_days} days of ` +
+    `history and ${t.min_base_per_day} arrivals + departures per day on average are ` +
+    `ranked. Regions are from the Chicago Department of Public Health's 2010 map ` +
+    `of city regions; stations outside Chicago (e.g. Evanston) aren't in a region.`;
+}
+
+// --------------------------------------------------
+// Load
+// --------------------------------------------------
+
+Promise.all([
+  fetch(STATIONS_URL).then(r => r.json()),
+  fetch(TRENDS_URL).then(r => r.json()),
+]).then(([stationData, trends]) => {
+  const stations = stationData.stations.map(s => ({ ...s, lower: s.name.toLowerCase() }));
+  setupSearch(stations);
+  setupMap(stations);
+  renderTrends(trends);
+}).catch(err => {
+  console.error(err);
+  document.getElementById("trends-caption").textContent =
+    "Couldn't load the station data. If you opened this file directly, run a local " +
+    "web server (python -m http.server) in the web folder instead.";
+});
+</script>
+</body>
+</html>
