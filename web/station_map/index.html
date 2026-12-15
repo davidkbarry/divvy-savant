@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Station Map – Divvy Savant</title>
+
+<!-- MapLibre draws the base map; D3 draws and animates the station dots. -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+
+<style>
+  :root {
+    --ink: #1d2433;
+    --muted: #6b7385;
+    --panel: rgba(255, 255, 255, 0.96);
+    --line: #dfe3ea;
+    --dot: #2a7ab9;
+    --dot-retired: #9aa3b2;
+    --selected: #e4572e;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: var(--ink);
+  }
+  #map { position: absolute; inset: 0; }
+
+  /* The SVG sits on top of the map. It ignores the mouse so the map can
+     still be dragged; only the dots themselves take clicks and hovers. */
+  #dots {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    pointer-events: none;
+  }
+  #dots circle {
+    pointer-events: auto; cursor: pointer;
+    stroke: #fff; stroke-width: 0.75;
+  }
+  #dots circle.selected { stroke: var(--ink); stroke-width: 2; }
+
+  .panel {
+    position: absolute; top: 16px; left: 16px; width: 300px;
+    padding: 16px 18px; background: var(--panel);
+    border: 1px solid var(--line);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+  }
+  .panel h1 { margin: 0; font-size: 1.25rem; letter-spacing: -0.01em; }
+  .panel .sub { margin: 2px 0 12px; color: var(--muted); font-size: 0.8rem; }
+  .panel .hint { margin: 0; font-size: 0.85rem; color: var(--muted); }
+
+  .toggle { display: flex; margin: 12px 0 4px; border: 1px solid var(--line); }
+  .toggle button {
+    flex: 1; padding: 6px 0; border: 0; background: #fff; cursor: pointer;
+    font: inherit; font-size: 0.85rem; color: var(--muted);
+  }
+  .toggle button.on { background: var(--ink); color: #fff; }
+
+  .picked .name { font-weight: 600; font-size: 1rem; }
+  .picked .meta { color: var(--muted); font-size: 0.8rem; margin-top: 2px; }
+  .picked .actions { display: flex; gap: 12px; margin-top: 10px; font-size: 0.85rem; }
+  .picked a, .picked button.link {
+    color: var(--dot); background: none; border: 0; padding: 0;
+    font: inherit; cursor: pointer; text-decoration: underline;
+  }
+
+  .top { margin: 12px 0 0; padding: 0; list-style: none; font-size: 0.8rem; }
+  .top li {
+    display: flex; justify-content: space-between; gap: 8px;
+    padding: 3px 0; border-top: 1px solid var(--line); cursor: pointer;
+  }
+  .top li span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .top li:hover { color: var(--dot); }
+
+  #tooltip {
+    position: absolute; pointer-events: none; display: none;
+    padding: 8px 10px; max-width: 260px;
+    background: var(--ink); color: #fff; font-size: 0.8rem; line-height: 1.35;
+  }
+  #tooltip .name { font-weight: 600; }
+  #tooltip .muted { color: #b8bfcc; }
+
+  @media (max-width: 600px) {
+    .panel { left: 8px; right: 8px; top: 8px; width: auto; }
+  }
+</style>
+</head>
+<body>
+
+<div id="map"></div>
+
+<div class="panel">
+  <h1>Station Map</h1>
+  <p class="sub" id="window">Loading…</p>
+  <div id="panel-body">
+    <p class="hint">Dot size = avg arrivals + departures per day.
+      Click a station to see where its riders go.</p>
+  </div>
+</div>
+
+<div id="tooltip"></div>
+
+<script>
+// --------------------------------------------------
+// Settings
+// --------------------------------------------------
+
+// Link to the Streamlit `Station Savant` page, with ?station= added.
+// Leave empty to hide the link. Example:
+//   "https://your-app.streamlit.app/?station="
+const STATION_PAGE_URL = "";
+
+const DATA_DIR = "json";
+const BASEMAP = "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json";
+
+const MAX_RADIUS = 14;       // px, largest dot
+const MIN_RADIUS = 1.5;      // px, smallest dot with any trips
+const ZERO_RADIUS = 1;       // px, dots with no trips to/from the clicked station
+const TOP_N = 8;             // rows in the panel's top-destinations list
+
+// --------------------------------------------------
+// State
+// --------------------------------------------------
+
+let stations = [];           // from stations.json
+let days = 1;                // days in the data window
+let selected = null;         // clicked station, or null
+let mode = "went";           // "went" or "came_from"
+const flowCache = new Map(); // n -> {went, came_from}, fetched on click
+
+// --------------------------------------------------
+// Map and SVG overlay
+// --------------------------------------------------
+
+const map = new maplibregl.Map({
+  container: "map",
+  style: BASEMAP,
+  center: [-87.65, 41.88],
+  zoom: 10.5,
+  attributionControl: { compact: true },
+});
+map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+
+// The SVG goes inside MapLibre's canvas container, so it moves with the map.
+const svg = d3.select(map.getCanvasContainer()).append("svg").attr("id", "dots");
+const tooltip = d3.select("#tooltip");
+
+// Turn a station's lon/lat into pixels on screen. Called on every map move.
+function position(sel) {
+  sel.attr("cx", d => map.project([d.lon, d.lat]).x)
+     .attr("cy", d => map.project([d.lon, d.lat]).y);
+}
+
+// --------------------------------------------------
+// Sizes
+// --------------------------------------------------
+
+// Square-root scale: a dot's AREA is proportional to the value, which is
+// how people read circle sizes.
+function sqrtScale(max) {
+  return d3.scaleSqrt().domain([0, Math.max(max, 1)]).range([0, MAX_RADIUS]);
+}
+
+// Each station's value for the current view:
+//   nothing selected: avg arrivals + departures per day
+//   a station selected: trips to it ("came_from") or from it ("went")
+function currentValues() {
+  if (!selected) {
+    return new Map(stations.map(s => [s.n, (s.arrivals + s.departures) / days]));
+  }
+  const flows = flowCache.get(selected.n)[mode];
+  return new Map(flows.map(([m, trips]) => [m, trips]));
+}
+
+// --------------------------------------------------
+// Drawing
+// --------------------------------------------------
+
+function draw() {
+  const values = currentValues();
+  const scale = sqrtScale(d3.max(values.values()) || 1);
+  const radius = d => {
+    if (selected && d.n === selected.n) return 8;
+    const v = values.get(d.n) || 0;
+    if (v === 0) return selected ? ZERO_RADIUS : MIN_RADIUS;
+    return Math.max(MIN_RADIUS, scale(v));
+  };
+
+  // D3 "data join": one <circle> per station, matched by n.
+  const dots = svg.selectAll("circle")
+    .data(stations, d => d.n)
+    .join(enter => enter.append("circle")
+      .call(position)
+      .attr("r", 0)
+      .on("mouseenter", showTooltip)
+      .on("mousemove", moveTooltip)
+      .on("mouseleave", () => tooltip.style("display", "none"))
+      .on("click", (event, d) => {
+        event.stopPropagation();
+        select(selected && selected.n === d.n ? null : d);
+      }));
+
+  dots.classed("selected", d => selected && d.n === selected.n)
+    // Draw big dots first, so small ones stay on top and clickable.
+    .sort((a, b) => radius(b) - radius(a))
+    .transition().duration(600)
+    .attr("r", radius)
+    .attr("fill", d => {
+      if (selected && d.n === selected.n) return "var(--selected)";
+      return d.is_retired ? "var(--dot-retired)" : "var(--dot)";
+    })
+    .attr("fill-opacity", d => {
+      if (!selected || d.n === selected.n) return 0.75;
+      return values.get(d.n) ? 0.8 : 0.2;
+    });
+
+  // Keep the selected station on top of everything.
+  svg.selectAll("circle.selected").raise();
+  renderPanel(values);
+}
+
+// --------------------------------------------------
+// Selecting a station
+// --------------------------------------------------
+
+async function select(station) {
+  if (station && !flowCache.has(station.n)) {
+    try {
+      const res = await fetch(`${DATA_DIR}/flows/${station.n}.json`);
+      flowCache.set(station.n, await res.json());
+    } catch (err) {
+      console.error(err);
+      return;
+    }
+  }
+  selected = station;
+  draw();
+}
+
+// Click empty map to clear (clicks on dots are handled above).
+map.on("click", e => {
+  if (e.originalEvent.target.tagName !== "circle") select(null);
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape") select(null); });
+
+// --------------------------------------------------
+// Panel and tooltip
+// --------------------------------------------------
+
+const fmt = d3.format(",");
+const fmt1 = d3.format(",.1f");
+
+function renderPanel(values) {
+  const body = d3.select("#panel-body");
+  if (!selected) {
+    body.html(`<p class="hint">Dot size = avg arrivals + departures per day.
+      Click a station to see where its riders go.</p>`);
+    return;
+  }
+  const s = selected;
+  const total = d3.sum(values.values());
+  const link = STATION_PAGE_URL
+    ? `<a href="${STATION_PAGE_URL}${encodeURIComponent(s.station_id)}" target="_blank">Open station page</a>`
+    : "";
+  body.html(`
+    <div class="picked">
+      <div class="name"></div>
+      <div class="meta"></div>
+      <div class="toggle">
+        <button data-mode="went">Where riders went</button>
+        <button data-mode="came_from">Where riders came from</button>
+      </div>
+      <div class="meta">${fmt(total)} trips · dot size = trips</div>
+      <ul class="top"></ul>
+      <div class="actions">${link}<button class="link" id="clear">Clear</button></div>
+    </div>`);
+  // Station names go in with .text(), never .html(), so they can't inject markup.
+  body.select(".name").text(s.name);
+  body.select(".meta").text(`${s.region || "Outside Chicago"} · ${fmt1((s.arrivals + s.departures) / days)} arrivals + departures per day`);
+  body.selectAll(".toggle button")
+    .classed("on", function () { return this.dataset.mode === mode; })
+    .on("click", function () { mode = this.dataset.mode; draw(); });
+  body.select("#clear").on("click", () => select(null));
+
+  const top = [...values].sort((a, b) => b[1] - a[1]).slice(0, TOP_N);
+  const li = body.select(".top").selectAll("li").data(top).join("li")
+    .on("click", (event, [m]) => select(stations[m]));
+  li.append("span").text(([m]) => m === s.n ? `${stations[m].name} (round trip)` : stations[m].name);
+  li.append("span").text(([, trips]) => fmt(trips));
+}
+
+function showTooltip(event, d) {
+  const perDay = (d.arrivals + d.departures) / days;
+  let line = `${fmt1(perDay)} arrivals + departures per day`;
+  if (selected && d.n !== selected.n) {
+    const trips = currentValues().get(d.n) || 0;
+    line = mode === "went"
+      ? `${fmt(trips)} trips from ${selected.name}`
+      : `${fmt(trips)} trips to ${selected.name}`;
+  }
+  tooltip.style("display", "block").html("");
+  tooltip.append("div").attr("class", "name").text(d.name);
+  tooltip.append("div").attr("class", "muted")
+    .text(`${d.region || "Outside Chicago"}${d.is_retired ? " · retired" : ""}`);
+  tooltip.append("div").text(line);
+  moveTooltip(event);
+}
+
+function moveTooltip(event) {
+  const pad = 14;
+  const box = tooltip.node().getBoundingClientRect();
+  const x = Math.min(event.clientX + pad, window.innerWidth - box.width - 4);
+  const y = Math.min(event.clientY + pad, window.innerHeight - box.height - 4);
+  tooltip.style("left", `${x}px`).style("top", `${y}px`);
+}
+
+// --------------------------------------------------
+// Load
+// --------------------------------------------------
+
+map.on("move", () => svg.selectAll("circle").call(position));
+
+map.on("load", async () => {
+  const data = await fetch(`${DATA_DIR}/stations.json`).then(r => r.json());
+  stations = data.stations;
+  days = data.days;
+  d3.select("#window").text(
+    `${fmt(stations.length)} stations · ${data.first_day} to ${data.last_day}`);
+
+  const bounds = d3.extent(stations, d => d.lon).map((lon, i) =>
+    [lon, d3.extent(stations, d => d.lat)[i]]);
+  map.fitBounds(bounds, { padding: 40, animate: false });
+  draw();
+});
+</script>
+</body>
+</html>

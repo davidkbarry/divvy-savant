@@ -242,7 +242,10 @@ def region_trending(recent_days=30, base_days=365, min_history_days=60,
     Top "trending up" stations in each region: avg arrivals + departures
     per day over the last `recent_days` loaded days, compared with the avg
     per day over the last `base_days` (which include the recent days).
-    Both windows end at the last day in `station_daily_usage`.
+    Both windows end at the last day with trip starts in `trips_matched`.
+    Not the last day in `station_daily_usage`: rides that start on the
+    last loaded day and end after midnight count as arrivals on the next
+    day, which would add a nearly empty day to both windows.
 
     Days are loaded days only. A station's averages start at its first
     trip in the `base_days` window, so stations that opened during it
@@ -257,10 +260,10 @@ def region_trending(recent_days=30, base_days=365, min_history_days=60,
     """
     return query("""
         WITH bounds AS (
-            SELECT MAX(usage_date)                          AS last_day,
-                   MAX(usage_date) - (%(recent)s - 1)       AS recent_first,
-                   MAX(usage_date) - (%(base)s - 1)         AS base_first
-            FROM station_daily_usage
+            SELECT MAX(started_at)::date                    AS last_day,
+                   MAX(started_at)::date - (%(recent)s - 1) AS recent_first,
+                   MAX(started_at)::date - (%(base)s - 1)   AS base_first
+            FROM trips_matched
         ),
         daily AS (
             SELECT u.station_id, u.usage_date,
@@ -334,12 +337,15 @@ def region_trending(recent_days=30, base_days=365, min_history_days=60,
 
 @st.cache_data(ttl="1h")
 def station_percentiles(station_id):
-    """Avg daily counts and %tile ranks, or None if the station has no trips."""
+    """
+    Avg daily counts and %tile ranks, or None if the station has no trips.
+    Ranks compare the station with the ranked stations in its Region
+    (`region`; None for stations outside Chicago, which are ranked among
+    each other). `region_ranked_stations` is how many stations that is.
+    """
     df = query("""
-        SELECT p.*,
-               (SELECT COUNT(*) FROM station_percentiles WHERE is_ranked)
-                   AS ranked_stations
-        FROM station_percentiles p
-        WHERE p.station_id = %s;
+        SELECT *
+        FROM station_percentiles
+        WHERE station_id = %s;
     """, (station_id,))
     return None if df.empty else df.iloc[0]
