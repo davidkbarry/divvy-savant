@@ -15,6 +15,12 @@ Steps (stops at the first failure):
                                     `station_community_areas`
     4. build_app_tables.py       -> rebuilds `trips_matched`, `station_daily_usage`
     5. copy_to_neon.py           -> copies the app tables to Neon (hosted app)
+    6. export_station_map_json.py -> rebuilds web\\station_map\\json\\
+                                    (JavaScript `Station Map` page)
+
+Step 6 only writes the JSON files. To update the live page on GitHub
+Pages, commit `web/station_map/json` and push afterwards (printed at the
+end as a reminder).
 """
 
 import re
@@ -52,6 +58,7 @@ SCRIPT_STEPS = [
     (3, "load_community_areas.py"),
     (4, "build_app_tables.py"),
     (5, "copy_to_neon.py"),
+    (6, "export_station_map_json.py"),
 ]
 TOTAL_STEPS = 1 + len(SCRIPT_STEPS)
 
@@ -174,7 +181,8 @@ print(f"Step time: {time.time() - step_start:.0f}s")
 
 
 # --------------------------------------------------
-# 2-5. Rebuild matching, community areas and app tables, copy to Neon
+# 2-6. Rebuild matching, community areas and app tables, copy to Neon,
+#      export the Station Map JSON
 # --------------------------------------------------
 
 for step, script in SCRIPT_STEPS:
@@ -194,3 +202,8 @@ for step, script in SCRIPT_STEPS:
 
 
 print(f"\nMONTHLY REFRESH COMPLETE: {month}")
+print("\nTo update the live Station Map page, commit the new JSON and push:")
+print("    git status --short")
+print("    git add web/station_map/json")
+print(f'    git commit -m "Station Map data through {month}"')
+print("    git push")
