@@ -1243,10 +1243,24 @@ def render_trip_map(station_id, info):
     )
 
 
-def percentile_row(label, value, kind, pct, ranked_stations, colors):
+def comparison_group(p):
+    """
+    Who a station's percentiles compare it with, from its
+    `station_percentiles` row: '312 North Side stations', '254 Downtown
+    stations', or '41 stations outside Chicago' (no Region).
+    """
+    n = int(p["region_ranked_stations"])
+    region = p["region"]
+    if region is None or pd.isna(region):
+        return f"{n:,} stations outside Chicago"
+    return f"{n:,} {REGION_LABELS.get(region, region)} stations"
+
+
+def percentile_row(label, value, kind, pct, group, colors):
     """
     One slider: label, thick fill up to a numbered dot at pct, thin line
-    after it, and the raw value ('12.3/day' or '34%').
+    after it, and the raw value ('12.3/day' or '34%'). group is the
+    comparison_group() text, for the tooltip.
     """
     bar_color = percentile_color(pct, "bar")
     dot_color = percentile_color(pct, "dot")
@@ -1257,7 +1271,7 @@ def percentile_row(label, value, kind, pct, ranked_stations, colors):
         shown = f"{value:.1f}/day"
         tip_value = f"{value:.1f} per day"
     tip = (f"{label}: {tip_value}, {ordinal(pct)} percentile "
-           f"of {ranked_stations:,} stations")
+           f"of {group}")
     ticks = "".join(
         f'<div class="pct-tick" style="left:{t}%; '
         f'background:{colors["tick"]}"></div>'
@@ -1281,7 +1295,10 @@ def percentile_row(label, value, kind, pct, ranked_stations, colors):
 
 
 def render_percentiles(p):
-    """%tile sliders vs. all ranked stations (Baseball Savant style)."""
+    """
+    %tile sliders vs. the ranked stations in the same Region (Baseball
+    Savant style). Stations outside Chicago are compared with each other.
+    """
     if not p["is_ranked"]:
         st.info(
             f"Not ranked: {int(p['days'])} days in service in "
@@ -1290,19 +1307,20 @@ def render_percentiles(p):
         return
 
     colors = PERCENTILE_COLORS[theme_type()]
-    n = int(p["ranked_stations"])
+    group = comparison_group(p)
+    st.caption(f"Ranked among {group}.")
     # Rows whose columns aren't in `station_percentiles` yet (built before
     # build_app_tables.py added them) are skipped.
     groups = "".join(
         '<div class="pct-group">'
         + "".join(
             percentile_row(label, float(p[value_col]), kind,
-                           int(p[pct_col]), n, colors)
-            for label, value_col, pct_col, kind in group
+                           int(p[pct_col]), group, colors)
+            for label, value_col, pct_col, kind in group_rows
             if pct_col in p.index and pd.notna(p[pct_col])
         )
         + "</div>"
-        for group in PERCENTILE_GROUPS
+        for group_rows in PERCENTILE_GROUPS
     )
     st.html(PERCENTILE_CSS + groups)
 

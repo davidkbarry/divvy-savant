@@ -13,10 +13,14 @@ Build the tables the Streamlit app reads from.
   station_percentiles  One row per station: avg daily arrivals/departures
                        (all days, weekdays, weekends), weekday share,
                        rush hour share,
-                       and each one's percentile rank among all stations.
+                       and each one's percentile rank among ranked
+                       stations in the same Region (`region`, from
+                       `community_areas`). Stations outside Chicago have
+                       no Region and are ranked among each other.
                        Uses only PERCENTILE_START to PERCENTILE_END.
 
-Run after build_station_matches.py, after each monthly trip load.
+Run after build_station_matches.py and load_community_areas.py, after
+each monthly trip load (monthly_refresh.py runs them in that order).
 All tables are rebuilt from scratch in one transaction.
 """
 
@@ -111,6 +115,11 @@ BUILD_DAILY_USAGE = """
 # Rush hour share = arrivals + departures in weekday rush hour, divided by
 # all arrivals + departures (departures by `started_at`, arrivals by
 # `ended_at`), in the same date range.
+# Percentile ranks compare each ranked station with the other ranked
+# stations in its Region (`community_areas.region`, through
+# `station_community_areas`). Stations outside Chicago have a NULL
+# `region`; PARTITION BY puts all of them in one group, so they're ranked
+# among each other. `region_ranked_stations` is the size of that group.
 BUILD_PERCENTILES = f"""
     DROP TABLE IF EXISTS station_percentiles;
 
@@ -183,6 +192,7 @@ BUILD_PERCENTILES = f"""
     ),
     avgs AS (
         SELECT c.station_id,
+               ca.region,
                s.days, s.weekday_days, s.weekend_days,
                s.days >= {MIN_RANKED_DAYS} AS is_ranked,
                (c.arr + c.dep)::float8 / s.days                  AS avg_total_activity,
@@ -196,37 +206,42 @@ BUILD_PERCENTILES = f"""
                    / NULLIF(c.arr + c.dep, 0)                    AS weekday_share,
                r.rush_share
         FROM counts c
-        JOIN service_days s USING (station_id)
-        LEFT JOIN rush r USING (station_id)
+        JOIN service_days s ON s.station_id = c.station_id
+        LEFT JOIN rush r ON r.station_id = c.station_id
+        LEFT JOIN station_community_areas sca ON sca.station_id = c.station_id
+        LEFT JOIN community_areas ca ON ca.area_number = sca.area_number
     )
-    -- Percentile rank 0-100 among stations with enough service days.
+    -- Percentile rank 0-100 among ranked stations in the same Region.
     SELECT *,
+           CASE WHEN is_ranked THEN COUNT(*) OVER (
+               PARTITION BY is_ranked, region)::int
+           END AS region_ranked_stations,
            CASE WHEN is_ranked THEN ROUND(100 * PERCENT_RANK() OVER (
-               PARTITION BY is_ranked ORDER BY avg_total_activity))::int
+               PARTITION BY is_ranked, region ORDER BY avg_total_activity))::int
            END AS pct_total_activity,
            CASE WHEN is_ranked THEN ROUND(100 * PERCENT_RANK() OVER (
-               PARTITION BY is_ranked ORDER BY avg_arrivals))::int
+               PARTITION BY is_ranked, region ORDER BY avg_arrivals))::int
            END AS pct_arrivals,
            CASE WHEN is_ranked THEN ROUND(100 * PERCENT_RANK() OVER (
-               PARTITION BY is_ranked ORDER BY avg_departures))::int
+               PARTITION BY is_ranked, region ORDER BY avg_departures))::int
            END AS pct_departures,
            CASE WHEN is_ranked THEN ROUND(100 * PERCENT_RANK() OVER (
-               PARTITION BY is_ranked ORDER BY avg_weekday_arrivals))::int
+               PARTITION BY is_ranked, region ORDER BY avg_weekday_arrivals))::int
            END AS pct_weekday_arrivals,
            CASE WHEN is_ranked THEN ROUND(100 * PERCENT_RANK() OVER (
-               PARTITION BY is_ranked ORDER BY avg_weekday_departures))::int
+               PARTITION BY is_ranked, region ORDER BY avg_weekday_departures))::int
            END AS pct_weekday_departures,
            CASE WHEN is_ranked THEN ROUND(100 * PERCENT_RANK() OVER (
-               PARTITION BY is_ranked ORDER BY avg_weekend_arrivals))::int
+               PARTITION BY is_ranked, region ORDER BY avg_weekend_arrivals))::int
            END AS pct_weekend_arrivals,
            CASE WHEN is_ranked THEN ROUND(100 * PERCENT_RANK() OVER (
-               PARTITION BY is_ranked ORDER BY avg_weekend_departures))::int
+               PARTITION BY is_ranked, region ORDER BY avg_weekend_departures))::int
            END AS pct_weekend_departures,
            CASE WHEN is_ranked THEN ROUND(100 * PERCENT_RANK() OVER (
-               PARTITION BY is_ranked ORDER BY weekday_share))::int
+               PARTITION BY is_ranked, region ORDER BY weekday_share))::int
            END AS pct_weekday_share,
            CASE WHEN is_ranked THEN ROUND(100 * PERCENT_RANK() OVER (
-               PARTITION BY is_ranked ORDER BY rush_share))::int
+               PARTITION BY is_ranked, region ORDER BY rush_share))::int
            END AS pct_rush_share
     FROM avgs;
 
@@ -292,6 +307,15 @@ with psycopg.connect(
         ranked, unranked = cur.fetchone()
 
         cur.execute("""
+            SELECT COALESCE(region, '(outside Chicago)'), COUNT(*)
+            FROM station_percentiles
+            WHERE is_ranked
+            GROUP BY 1
+            ORDER BY 2 DESC;
+        """)
+        ranked_by_region = cur.fetchall()
+
+        cur.execute("""
             SELECT
                 pg_size_pretty(pg_total_relation_size('trips_matched')),
                 pg_size_pretty(pg_total_relation_size('station_daily_usage'));
@@ -310,3 +334,6 @@ print(f"  stations with use:  {stations_used:,}")
 print(f"station_percentiles:  {ranked:,} ranked, {unranked:,} unranked "
       f"(< {MIN_RANKED_DAYS} days in service)")
 print(f"  days used:          {PERCENTILE_START} to before {PERCENTILE_END}")
+print("  ranked by Region (each Region is ranked separately):")
+for region, n in ranked_by_region:
+    print(f"    {region:<20}{n:,}")
