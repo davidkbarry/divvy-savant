@@ -2,7 +2,33 @@
 # project folder (the folder you run `streamlit run` from).
 # Needs Streamlit 1.50 or later for the font:url syntax.
 
+[client]
+# Hide the developer menu (rerun, clear cache, deploy) for everyone, and the
+# menu button itself since the app adds no menu items. Locally, rerun with R
+# and clear the cache with C still work from the keyboard.
+toolbarMode = "minimal"
+
 [theme]
+# Always light, whatever the visitor's browser or system setting. There's no
+# [theme.dark] section, so there's no dark theme to switch to.
+base = "light"
+
 # Roboto Condensed (variable, weights 100-900) from Google Fonts, the same face
 # mbtasavant.com uses. Arial Narrow / sans-serif show while it loads or if it can't.
 font = "'Roboto Condensed':https://fonts.googleapis.com/css2?family=Roboto+Condensed:wght@100..900&display=swap, 'Arial Narrow', sans-serif"
+
+# Square corners everywhere (buttons, inputs, tables, expanders), to match the
+# square station page cards and search bars.
+baseRadius = "none"
+
+# Less empty space above the logo (Streamlit's default is much larger).
+paddingTop = "1rem"
+
+# Primary = the card outline blue (#267DA6) used across the app, replacing
+# Streamlit's default red on focused inputs, sliders and buttons.
+primaryColor = "#267DA6"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f2f5f7"
+textColor = "#1d2433"
+borderColor = "#d5dde3"
+linkColor = "#267DA6"
