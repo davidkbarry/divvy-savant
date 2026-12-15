@@ -174,8 +174,7 @@
 </main>
 
 <footer class="wrap">
-  Trip data: Divvy (Lyft Bikes and Scooters). Docked trips only. Station
-  pages open in the Streamlit app for now.
+  Trip data: Divvy (Lyft Bikes and Scooters). Docked trips only.
 </footer>
 
 <script>
@@ -183,8 +182,8 @@
 // Settings
 // --------------------------------------------------
 
-// Station pages are still in the Streamlit app.
-const STATION_PAGE_URL = "https://divvy-savant.streamlit.app/?station=";
+// The JavaScript `Station Savant` page (web/station/), with ?station= added.
+const STATION_PAGE_URL = "station/?station=";
 
 const STATIONS_URL = "station_map/json/stations.json";  // export_station_map_json.py
 const TRENDS_URL = "json/trends.json";                  // export_homepage_json.py
