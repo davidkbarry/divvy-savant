@@ -1,0 +1,79 @@
+/*
+ * Shared styles for the JavaScript pages: web/index.html (homepage) and
+ * web/station/index.html (Station Savant). Each page loads this first, then
+ * adds its own <style> block for its layout.
+ * (The Station Map page, web/station_map/, is a full-screen map with its own
+ * styles and doesn't use this file.)
+ */
+
+:root {
+  --ink: #1d2433;      /* text */
+  --muted: #6b7385;    /* secondary text */
+  --line: #d5dde3;     /* borders */
+  --soft: #f2f5f7;     /* light backgrounds */
+  --blue: #267DA6;     /* the card outline blue used across the site */
+  --red: #D82129;      /* "this station" */
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: "Roboto Condensed", "Arial Narrow", sans-serif;
+  color: var(--ink);
+  background: #fff;
+}
+
+a { color: var(--blue); }
+
+/* --------------------------------------------------
+   Top bar pieces: logo and page links. Each page lays out .topbar and sizes
+   .brand img itself.
+   -------------------------------------------------- */
+
+.brand { display: inline-block; line-height: 0; }
+.brand-text { font-size: 2rem; font-weight: 700; color: var(--blue); line-height: 1.2; }
+.nav { display: flex; gap: 20px; font-size: 1.1rem; font-weight: 700; }
+.nav a { color: var(--ink); text-decoration: none; padding-bottom: 2px; }
+.nav a:hover { color: var(--blue); }
+.nav a.on { color: var(--blue); border-bottom: 3px solid var(--blue); }
+
+/* --------------------------------------------------
+   Station search box (Site.setupStationSearch() in site.js).
+   Add the class ss-large to .ss-wrap for the homepage's bigger box.
+   -------------------------------------------------- */
+
+.ss-wrap { position: relative; }
+.ss-box {
+  display: flex; align-items: center; gap: 8px; padding: 7px 14px;
+  border: 1px solid var(--line); background: var(--soft);
+}
+.ss-box:focus-within { border-color: var(--blue); }
+.ss-box svg {
+  width: 16px; height: 16px; flex: none; fill: none;
+  stroke: var(--ink); stroke-width: 2.2; stroke-linecap: round; opacity: 0.6;
+}
+.ss-box input {
+  flex: 1; min-width: 0; border: 0; outline: 0; background: transparent;
+  font: inherit; font-size: 1rem; color: var(--ink);
+}
+.ss-list {
+  position: absolute; z-index: 20; top: calc(100% + 6px); right: 0;
+  width: max(100%, 380px); max-height: 360px; overflow-y: auto;
+  margin: 0; padding: 4px; list-style: none; background: #fff;
+  border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+.ss-list li {
+  padding: 6px 10px; cursor: pointer;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ss-list li.active { background: var(--soft); }
+.ss-list li.empty { color: var(--muted); cursor: default; }
+.ss-list li .retired { color: var(--muted); }
+
+.ss-large .ss-box { padding: 10px 16px; }
+.ss-large .ss-box input { font-size: 1.05rem; }
+.ss-large .ss-list { left: 0; width: auto; }
+.ss-large .ss-list li { padding: 7px 10px; }
+
+footer { color: var(--muted); font-size: 0.8rem; }

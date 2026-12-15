@@ -12,24 +12,15 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+<!-- Shared colors, fonts, top bar, search box and helpers (web/assets/). -->
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/site.js"></script>
 
 <style>
   :root {
-    --ink: #1d2433;
-    --muted: #6b7385;
-    --line: #d5dde3;
-    --soft: #f2f5f7;
-    --blue: #267DA6;
-    --red: #D82129;
     --arrivals: #257de0;     /* SERIES_COLORS["light"] in station_savant.py */
     --departures: #f47230;
   }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; color: var(--ink); background: #fff;
-    font-family: "Roboto Condensed", "Arial Narrow", sans-serif;
-  }
-  a { color: var(--blue); }
   .wrap { max-width: 1400px; margin: 0 auto; padding: 0 24px; }
   .caption { color: var(--muted); font-size: 0.82rem; line-height: 1.45; margin: 8px 0 0; }
   h2 { font-size: 1.6rem; margin: 40px 0 12px; }
@@ -40,37 +31,8 @@
     display: grid; grid-template-columns: auto 1fr minmax(240px, 340px);
     align-items: center; gap: 24px; padding-top: 20px; padding-bottom: 16px;
   }
-  .brand { display: inline-block; line-height: 0; }
   .brand img { width: 260px; max-width: 60vw; }
-  .brand-text { font-size: 1.8rem; font-weight: 700; color: var(--blue); line-height: 1.2; }
-  .nav { display: flex; gap: 20px; font-size: 1.1rem; font-weight: 700; }
-  .nav a { color: var(--ink); text-decoration: none; }
-  .nav a:hover { color: var(--blue); }
-
-  .ss-wrap { position: relative; }
-  .ss-box {
-    display: flex; align-items: center; gap: 8px; padding: 7px 14px;
-    border: 1px solid var(--line); background: var(--soft);
-  }
-  .ss-box:focus-within { border-color: var(--blue); }
-  .ss-box svg {
-    width: 16px; height: 16px; flex: none; fill: none;
-    stroke: var(--ink); stroke-width: 2.2; stroke-linecap: round; opacity: 0.6;
-  }
-  .ss-box input {
-    flex: 1; min-width: 0; border: 0; outline: 0; background: transparent;
-    font: inherit; font-size: 1rem; color: var(--ink);
-  }
-  .ss-list {
-    position: absolute; z-index: 20; top: calc(100% + 6px); right: 0;
-    width: max(100%, 380px); max-height: 360px; overflow-y: auto;
-    margin: 0; padding: 4px; list-style: none; background: #fff;
-    border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
-  }
-  .ss-list li { padding: 6px 10px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .ss-list li.active { background: var(--soft); }
-  .ss-list li.empty { color: var(--muted); cursor: default; }
-  .ss-list li .retired { color: var(--muted); }
+  .brand-text { font-size: 1.8rem; }
 
   .message { padding: 40px 0; font-size: 1.2rem; text-align: center; color: var(--muted); }
 
@@ -147,7 +109,7 @@
     position: fixed; z-index: 30; pointer-events: none; display: none;
     padding: 6px 9px; background: var(--ink); color: #fff; font-size: 0.8rem; line-height: 1.4;
   }
-  footer { color: var(--muted); font-size: 0.8rem; padding: 40px 0; }
+  footer { padding: 40px 0; }
 
   @media (max-width: 1000px) {
     .cards, .two { grid-template-columns: 1fr; }
@@ -253,13 +215,9 @@
 const META_URL = "json/meta.json";                      // export_station_pages_json.py
 const STATION_DIR = "json/stations/";
 const MAP_STATIONS_URL = "../station_map/json/stations.json";  // export_station_map_json.py
-const BASEMAP = "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json";
-const MAX_SUGGESTIONS = 10;
 
-// Same as station_savant.py.
-const REGION_ORDER = ["North", "Northwest", "Central", "West", "Southwest", "South", "Far South"];
-const REGION_LABELS = Object.fromEntries(REGION_ORDER.map(r => [r, `${r} Side`]));
-REGION_LABELS.Central = "Downtown";
+// Shared helpers from assets/site.js.
+const { BASEMAP, REGION_LABELS, el, MONTHS, toDate, toISO, fmtDate } = Site;
 
 // Percentile slider colors: (percentile, bar color, dot color) stops,
 // blue (low) -> red (high), blended in between.
@@ -294,13 +252,6 @@ const $ = id => document.getElementById(id);
 const fmt = d3.format(",");
 const fmt1 = d3.format(",.1f");
 
-function el(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
 // Safe file name for a station_id: same rule as file_key() in
 // export_station_pages_json.py.
 function fileKey(id) {
@@ -313,11 +264,7 @@ function fileKey(id) {
 }
 
 // Dates are "YYYY-MM-DD" text, handled in UTC so no time zone can shift them.
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DAY = 86400000;
-function toDate(iso) { const [y, m, d] = iso.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d)); }
-function toISO(dt) { return dt.toISOString().slice(0, 10); }
-function fmtDate(iso) { const d = toDate(iso); return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`; }
 function fmtMonth(ym) { const [y, m] = ym.split("-").map(Number); return `${MONTHS[m - 1]} ${y}`; }
 
 function plural(n, unit) { return `${fmt(n)} ${unit}${n === 1 ? "" : "s"}`; }
@@ -368,57 +315,6 @@ function showTip(event, lines) {
          .style("top", `${Math.min(event.clientY + 14, window.innerHeight - box.height - 4)}px`);
 }
 const hideTip = () => tooltip.style("display", "none");
-
-// --------------------------------------------------
-// Station search (same rules as the homepage and the Streamlit search bar)
-// --------------------------------------------------
-
-function setupSearch(stations) {
-  const input = $("search"), list = $("suggestions");
-  let shown = [], active = -1;
-
-  function search(text) {
-    const words = text.toLowerCase().replace(/&/g, " ").split(/\s+/).filter(Boolean);
-    if (!words.length) return [];
-    const typed = text.trim();
-    const hits = stations.filter(s => s.station_id === typed || words.every(w => s.lower.includes(w)));
-    const starts = hits.filter(s => s.lower.startsWith(words[0]));
-    return starts.concat(hits.filter(s => !s.lower.startsWith(words[0]))).slice(0, MAX_SUGGESTIONS);
-  }
-  function close() { list.hidden = true; input.setAttribute("aria-expanded", "false"); shown = []; active = -1; }
-  function render() {
-    list.replaceChildren();
-    if (!input.value.trim()) { close(); return; }
-    shown = search(input.value);
-    if (!shown.length) list.append(el("li", "empty", "No matching stations"));
-    shown.forEach((s, i) => {
-      const li = el("li", i === active ? "active" : "", s.name);
-      li.setAttribute("role", "option");
-      if (s.is_retired) li.append(" ", el("span", "retired", "(retired)"));
-      li.addEventListener("mousedown", e => { e.preventDefault(); open(s); });
-      li.addEventListener("mouseenter", () => setActive(i));
-      list.append(li);
-    });
-    list.hidden = false;
-    input.setAttribute("aria-expanded", "true");
-  }
-  function setActive(i) {
-    active = i;
-    [...list.children].forEach((li, j) => li.classList.toggle("active", j === active));
-    if (list.children[active]) list.children[active].scrollIntoView({ block: "nearest" });
-  }
-  function open(s) { window.location.search = `?station=${encodeURIComponent(s.station_id)}`; }
-
-  input.addEventListener("input", () => { active = -1; render(); });
-  input.addEventListener("focus", render);
-  input.addEventListener("blur", close);
-  input.addEventListener("keydown", e => {
-    if (e.key === "ArrowDown" && shown.length) { e.preventDefault(); setActive((active + 1) % shown.length); }
-    else if (e.key === "ArrowUp" && shown.length) { e.preventDefault(); setActive((active - 1 + shown.length) % shown.length); }
-    else if (e.key === "Enter" && shown.length) { e.preventDefault(); open(shown[Math.max(active, 0)]); }
-    else if (e.key === "Escape") { input.value = ""; close(); }
-  });
-}
 
 // --------------------------------------------------
 // Left card: location map, bio, yearly table
@@ -776,7 +672,12 @@ async function main() {
     fetch(MAP_STATIONS_URL).then(r => r.json()),
   ]);
   const mapStations = mapJson.stations;
-  setupSearch(mapStations.map(s => ({ ...s, lower: s.name.toLowerCase() })));
+  Site.setupStationSearch({
+    input: $("search"),
+    list: $("suggestions"),
+    stations: mapStations,
+    onPick: st => { window.location.search = `?station=${encodeURIComponent(st.station_id)}`; },
+  });
 
   if (!stationId) { showMessage("Search for a station to see its page."); return; }
   const res = await fetch(`${STATION_DIR}${fileKey(stationId)}.json`);
