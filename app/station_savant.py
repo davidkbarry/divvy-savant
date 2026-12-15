@@ -231,8 +231,13 @@ LEADERS_CSS = """
 # - The three cards in the top row stretch to the same height.
 # - The search bars sit above everything, so their suggestions overlay the
 #   page instead of pushing it down.
+# - Streamlit's header strip is hidden. On Streamlit Community Cloud it holds
+#   "Fork" and a GitHub icon (the repo is public), which toolbarMode in
+#   .streamlit\config.toml can't remove. Community Cloud's badge in the
+#   bottom-right corner is outside the app and can't be hidden from here.
 PAGE_CSS = """
 <style>
+header[data-testid="stHeader"] { display: none; }
 .st-key-top_row [data-testid="stHorizontalBlock"] { align-items: stretch; }
 .st-key-top_row [data-testid="stColumn"] {
     display: flex; flex-direction: column;
@@ -618,10 +623,14 @@ def ordinal(n):
 
 
 def theme_type():
-    try:
-        return st.context.theme.type or "light"
-    except AttributeError:
-        return "light"
+    """
+    Always "light": .streamlit\\config.toml forces the light theme. Streamlit
+    can still report "dark" when the visitor's browser is in dark mode, which
+    turned the maps dark on a light page. The "dark" entries in
+    SERIES_COLORS and PERCENTILE_COLORS are kept in case a dark theme
+    comes back.
+    """
+    return "light"
 
 
 def _rgb(hex_color):
