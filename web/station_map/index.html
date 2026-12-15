@@ -46,7 +46,9 @@
     border: 1px solid var(--line);
     box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
   }
-  .panel h1 { margin: 0; font-size: 1.25rem; letter-spacing: -0.01em; }
+  .panel .home { font-size: 0.8rem; color: var(--dot); text-decoration: none; }
+  .panel .home:hover { text-decoration: underline; }
+  .panel h1 { margin: 4px 0 0; font-size: 1.25rem; letter-spacing: -0.01em; }
   .panel .sub { margin: 2px 0 12px; color: var(--muted); font-size: 0.8rem; }
   .panel .hint { margin: 0; font-size: 0.85rem; color: var(--muted); }
 
@@ -91,6 +93,7 @@
 <div id="map"></div>
 
 <div class="panel">
+  <a class="home" href="../">← Divvy Savant home</a>
   <h1>Station Map</h1>
   <p class="sub" id="window">Loading…</p>
   <div id="panel-body">
@@ -107,9 +110,8 @@
 // --------------------------------------------------
 
 // Link to the Streamlit `Station Savant` page, with ?station= added.
-// Leave empty to hide the link. Example:
-//   "https://your-app.streamlit.app/?station="
-const STATION_PAGE_URL = "";
+// Leave empty to hide the link. Same as STATION_PAGE_URL in web/index.html.
+const STATION_PAGE_URL = "https://divvy-savant.streamlit.app/?station=";
 
 const DATA_DIR = "json";
 const BASEMAP = "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json";
@@ -261,7 +263,7 @@ function renderPanel(values) {
   const s = selected;
   const total = d3.sum(values.values());
   const link = STATION_PAGE_URL
-    ? `<a href="${STATION_PAGE_URL}${encodeURIComponent(s.station_id)}" target="_blank">Open station page</a>`
+    ? `<a href="${STATION_PAGE_URL}${encodeURIComponent(s.station_id)}">Open station page</a>`
     : "";
   body.html(`
     <div class="picked">
