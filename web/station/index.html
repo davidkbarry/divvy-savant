@@ -1,0 +1,827 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Station Savant</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto+Condensed:wght@400;600;700&display=swap">
+<!-- MapLibre draws the two maps; D3 draws the charts. -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+
+<style>
+  :root {
+    --ink: #1d2433;
+    --muted: #6b7385;
+    --line: #d5dde3;
+    --soft: #f2f5f7;
+    --blue: #267DA6;
+    --red: #D82129;
+    --arrivals: #257de0;     /* SERIES_COLORS["light"] in station_savant.py */
+    --departures: #f47230;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; color: var(--ink); background: #fff;
+    font-family: "Roboto Condensed", "Arial Narrow", sans-serif;
+  }
+  a { color: var(--blue); }
+  .wrap { max-width: 1400px; margin: 0 auto; padding: 0 24px; }
+  .caption { color: var(--muted); font-size: 0.82rem; line-height: 1.45; margin: 8px 0 0; }
+  h2 { font-size: 1.6rem; margin: 40px 0 12px; }
+  h3 { font-size: 1.5rem; margin: 0 0 10px; text-align: center; }
+
+  /* Top bar: logo, page links, station search. */
+  .topbar {
+    display: grid; grid-template-columns: auto 1fr minmax(240px, 340px);
+    align-items: center; gap: 24px; padding-top: 20px; padding-bottom: 16px;
+  }
+  .brand { display: inline-block; line-height: 0; }
+  .brand img { width: 260px; max-width: 60vw; }
+  .brand-text { font-size: 1.8rem; font-weight: 700; color: var(--blue); line-height: 1.2; }
+  .nav { display: flex; gap: 20px; font-size: 1.1rem; font-weight: 700; }
+  .nav a { color: var(--ink); text-decoration: none; }
+  .nav a:hover { color: var(--blue); }
+
+  .ss-wrap { position: relative; }
+  .ss-box {
+    display: flex; align-items: center; gap: 8px; padding: 7px 14px;
+    border: 1px solid var(--line); background: var(--soft);
+  }
+  .ss-box:focus-within { border-color: var(--blue); }
+  .ss-box svg {
+    width: 16px; height: 16px; flex: none; fill: none;
+    stroke: var(--ink); stroke-width: 2.2; stroke-linecap: round; opacity: 0.6;
+  }
+  .ss-box input {
+    flex: 1; min-width: 0; border: 0; outline: 0; background: transparent;
+    font: inherit; font-size: 1rem; color: var(--ink);
+  }
+  .ss-list {
+    position: absolute; z-index: 20; top: calc(100% + 6px); right: 0;
+    width: max(100%, 380px); max-height: 360px; overflow-y: auto;
+    margin: 0; padding: 4px; list-style: none; background: #fff;
+    border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  }
+  .ss-list li { padding: 6px 10px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ss-list li.active { background: var(--soft); }
+  .ss-list li.empty { color: var(--muted); cursor: default; }
+  .ss-list li .retired { color: var(--muted); }
+
+  .message { padding: 40px 0; font-size: 1.2rem; text-align: center; color: var(--muted); }
+
+  /* Above the fold: three cards of equal height. */
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; align-items: stretch; }
+  .card { border: 1px solid var(--blue); padding: 16px; min-width: 0; }
+
+  /* Left card: location map, name, bio lines, yearly table. */
+  #loc-map { height: 200px; margin-bottom: 12px; }
+  .bio-name { font-size: 2rem; font-weight: 700; line-height: 1.15; text-align: center; }
+  .bio-note { color: var(--muted); font-size: 0.9rem; text-align: center; margin-top: 2px; }
+  .bio-lines { text-align: center; font-size: 0.95rem; line-height: 1.6; margin: 8px 0 14px; }
+  .bio-label { color: var(--muted); }
+  .yr-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+  .yr-table th {
+    text-align: right; font-weight: 600; color: var(--muted);
+    padding: 3px 6px; border-bottom: 1px solid rgba(128, 128, 128, 0.4);
+  }
+  .yr-table td { text-align: right; padding: 3px 6px; white-space: nowrap; border-bottom: 1px solid rgba(128, 128, 128, 0.15); }
+  .yr-table th:first-child, .yr-table td:first-child { text-align: left; }
+  .yr-avg { color: var(--muted); }
+
+  /* Middle card: percentile sliders (same design as the Streamlit page). */
+  .pct-group { margin-bottom: 12px; }
+  .pct-row { display: grid; grid-template-columns: 140px 1fr 64px; align-items: center; column-gap: 12px; height: 34px; }
+  .pct-value { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .pct-track { position: relative; height: 28px; margin: 0 14px; }
+  .pct-line { position: absolute; left: -14px; right: -14px; top: 50%; height: 6px; transform: translateY(-50%); background: #efefef; }
+  .pct-fill { position: absolute; left: -14px; top: 0; bottom: 0; }
+  .pct-tick { position: absolute; top: 0; bottom: 0; width: 1px; transform: translateX(-0.5px); background: #d4d4d4; }
+  .pct-dot {
+    position: absolute; top: 50%; width: 28px; height: 28px; border-radius: 50%;
+    transform: translate(-50%, -50%); display: flex; align-items: center; justify-content: center;
+    color: #fff; font-size: 0.95rem; font-weight: 700; font-variant-numeric: tabular-nums;
+    box-shadow: 0 0 0 2px #fff;
+  }
+  .pct-num { display: block; line-height: 1; text-box: trim-both cap alphabetic; }
+
+  /* Right card: trip map, with a clickable last word in the title. */
+  .tt-toggle {
+    font: inherit; color: var(--blue); background: none; border: 0; padding: 0; cursor: pointer;
+    text-decoration: underline dotted; text-decoration-thickness: 2px; text-underline-offset: 4px;
+  }
+  .tt-toggle:hover, .tt-toggle:focus-visible { text-decoration-style: solid; outline: none; }
+  #trip-map { height: 380px; }
+
+  /* Charts and tables below the fold. */
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+  .chart-title { font-size: 1rem; margin-bottom: 4px; }
+  .chart svg { display: block; width: 100%; }
+  .chart text { font-family: "Roboto Condensed", sans-serif; font-size: 12px; fill: var(--muted); }
+  .chart .domain, .chart .tick line { stroke: #cfd6dc; }
+  .chart .grid line { stroke: #eef1f4; }
+  .legend { display: flex; gap: 16px; font-size: 0.9rem; margin-bottom: 4px; }
+  .legend span::before {
+    content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px;
+    background: var(--c); vertical-align: -1px;
+  }
+
+  .metrics { display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; margin: 8px 0 16px; }
+  .metric .label { color: var(--muted); font-size: 0.9rem; }
+  .metric .value { font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .table-wrap { max-height: 440px; overflow-y: auto; border: 1px solid var(--line); }
+  .m-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+  .m-table th {
+    position: sticky; top: 0; background: var(--soft); text-align: right;
+    font-weight: 600; padding: 6px 10px; border-bottom: 1px solid var(--line);
+  }
+  .m-table td { text-align: right; padding: 4px 10px; border-bottom: 1px solid rgba(128, 128, 128, 0.12); }
+  .m-table th:first-child, .m-table td:first-child { text-align: left; }
+  .m-table tr.total td { font-weight: 700; border-top: 1px solid var(--line); }
+
+  #tooltip {
+    position: fixed; z-index: 30; pointer-events: none; display: none;
+    padding: 6px 9px; background: var(--ink); color: #fff; font-size: 0.8rem; line-height: 1.4;
+  }
+  footer { color: var(--muted); font-size: 0.8rem; padding: 40px 0; }
+
+  @media (max-width: 1000px) {
+    .cards, .two { grid-template-columns: 1fr; }
+    .metrics { grid-template-columns: repeat(3, 1fr); }
+    .topbar { grid-template-columns: 1fr; gap: 12px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="wrap topbar">
+  <a class="brand" href="../" title="Go to the homepage">
+    <img src="../assets/divvy_savant_logo_underconst.png" alt="Divvy Savant"
+         onerror="this.hidden = true; this.nextElementSibling.hidden = false;">
+    <span class="brand-text" hidden>Divvy Savant</span>
+  </a>
+  <nav class="nav">
+    <a href="../">Home</a>
+    <a href="../station_map/">Station Map</a>
+  </nav>
+  <div class="ss-wrap">
+    <div class="ss-box">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="10.5" cy="10.5" r="6.5"></circle>
+        <line x1="15.5" y1="15.5" x2="21" y2="21"></line>
+      </svg>
+      <input id="search" type="text" placeholder="Search stations" autocomplete="off"
+             spellcheck="false" aria-label="Search stations" role="combobox"
+             aria-expanded="false" aria-controls="suggestions">
+    </div>
+    <ul class="ss-list" id="suggestions" role="listbox" hidden></ul>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="message" id="message">Loading…</div>
+
+  <div id="page" hidden>
+    <div class="cards">
+      <section class="card">
+        <div id="loc-map"></div>
+        <div class="bio-name" id="bio-name"></div>
+        <div class="bio-note" id="bio-note" hidden></div>
+        <div class="bio-lines" id="bio-lines"></div>
+        <table class="yr-table" id="yr-table"></table>
+        <p class="caption" id="yr-caption"></p>
+      </section>
+
+      <section class="card">
+        <h3 id="pct-title">Percentile rankings</h3>
+        <p class="caption" id="pct-group" style="text-align:center; margin: -4px 0 10px;"></p>
+        <div id="pct"></div>
+      </section>
+
+      <section class="card">
+        <h3>Where riders <button class="tt-toggle" id="trip-toggle" type="button">went</button><span id="trip-days"> in the last 30 days</span></h3>
+        <div id="trip-map"></div>
+        <p class="caption" id="trip-caption"></p>
+      </section>
+    </div>
+
+    <div id="below">
+      <h2>Arrivals and departures by hour</h2>
+      <div class="legend">
+        <span style="--c: var(--arrivals)">Arrivals</span>
+        <span style="--c: var(--departures)">Departures</span>
+      </div>
+      <div class="two">
+        <div class="chart"><div class="chart-title" id="hour-wkd-title"></div><div id="hour-wkd"></div></div>
+        <div class="chart"><div class="chart-title" id="hour-wke-title"></div><div id="hour-wke"></div></div>
+      </div>
+      <p class="caption">Same period as the monthly stats below; weekends are Sat–Sun,
+        holidays count as weekdays. Departures are counted by start hour and day,
+        arrivals by end hour and day.</p>
+
+      <h2>Monthly stats</h2>
+      <p class="caption" id="m-caption" style="margin-top: -4px;"></p>
+      <div class="metrics" id="metrics"></div>
+      <div class="table-wrap"><table class="m-table" id="m-table"></table></div>
+      <p class="caption">Member % and E-bike % are shares of all departures and arrivals.
+        Per day uses days with loaded data in each month.</p>
+
+      <h2>Daily usage, last 100 days</h2>
+      <div class="chart" id="daily"></div>
+      <p class="caption" id="daily-caption"></p>
+    </div>
+    <p class="message" id="no-trips" hidden>No trips at this station in the loaded data.</p>
+  </div>
+</main>
+
+<footer class="wrap">
+  Trip data: Divvy (Lyft Bikes and Scooters). Docked trips only (dockless e-bike and
+  scooter trips have no station).
+</footer>
+
+<div id="tooltip"></div>
+
+<script>
+// --------------------------------------------------
+// Settings
+// --------------------------------------------------
+
+const META_URL = "json/meta.json";                      // export_station_pages_json.py
+const STATION_DIR = "json/stations/";
+const MAP_STATIONS_URL = "../station_map/json/stations.json";  // export_station_map_json.py
+const BASEMAP = "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json";
+const MAX_SUGGESTIONS = 10;
+
+// Same as station_savant.py.
+const REGION_ORDER = ["North", "Northwest", "Central", "West", "Southwest", "South", "Far South"];
+const REGION_LABELS = Object.fromEntries(REGION_ORDER.map(r => [r, `${r} Side`]));
+REGION_LABELS.Central = "Downtown";
+
+// Percentile slider colors: (percentile, bar color, dot color) stops,
+// blue (low) -> red (high), blended in between.
+const PERCENTILE_STOPS = [
+  [1, "#3661AD", "#325AA1"],
+  [25, "#7A96C0", "#728CB3"],
+  [50, "#B4CFD1", "#A8C1C3"],
+  [75, "#D58779", "#C67E71"],
+  [99, "#D82129", "#C91F26"],
+];
+const PERCENTILE_TICKS = [1, 50, 99];
+// Slider rows, in groups: [label, value column, percentile column, kind].
+const PERCENTILE_GROUPS = [
+  [["Total activity", "avg_total_activity", "pct_total_activity", "per_day"]],
+  [["Arrivals", "avg_arrivals", "pct_arrivals", "per_day"],
+   ["Departures", "avg_departures", "pct_departures", "per_day"]],
+  [["Weekday %", "weekday_share", "pct_weekday_share", "share"],
+   ["Weekday arrivals", "avg_weekday_arrivals", "pct_weekday_arrivals", "per_day"],
+   ["Weekday departures", "avg_weekday_departures", "pct_weekday_departures", "per_day"],
+   ["Rush hour %", "rush_share", "pct_rush_share", "share"]],
+  [["Weekend arrivals", "avg_weekend_arrivals", "pct_weekend_arrivals", "per_day"],
+   ["Weekend departures", "avg_weekend_departures", "pct_weekend_departures", "per_day"]],
+];
+
+const COLORS = { arrivals: "#257de0", departures: "#f47230", blue: "#267DA6", red: "#D82129" };
+
+// --------------------------------------------------
+// Helpers
+// --------------------------------------------------
+
+const $ = id => document.getElementById(id);
+const fmt = d3.format(",");
+const fmt1 = d3.format(",.1f");
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+// Safe file name for a station_id: same rule as file_key() in
+// export_station_pages_json.py.
+function fileKey(id) {
+  let out = "";
+  for (const ch of id) {
+    if (/^[A-Za-z0-9-]$/.test(ch)) out += ch;
+    else for (const b of new TextEncoder().encode(ch)) out += "_" + b.toString(16).padStart(2, "0");
+  }
+  return out;
+}
+
+// Dates are "YYYY-MM-DD" text, handled in UTC so no time zone can shift them.
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const DAY = 86400000;
+function toDate(iso) { const [y, m, d] = iso.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d)); }
+function toISO(dt) { return dt.toISOString().slice(0, 10); }
+function fmtDate(iso) { const d = toDate(iso); return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`; }
+function fmtMonth(ym) { const [y, m] = ym.split("-").map(Number); return `${MONTHS[m - 1]} ${y}`; }
+
+function plural(n, unit) { return `${fmt(n)} ${unit}${n === 1 ? "" : "s"}`; }
+
+function ordinal(n) {
+  let suffix = "th";
+  if (!(n % 100 >= 10 && n % 100 <= 20)) suffix = { 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th";
+  return `${n}${suffix}`;
+}
+
+// Days from first to last, counting both ends. Under a year: "245 days".
+// A year or more: "1 year and 23 days", "1 year, 3 months, and 9 days".
+// Same as fmt_span() in station_savant.py (dateutil's relativedelta).
+function addMonths(dt, n) {
+  const y = dt.getUTCFullYear(), m = dt.getUTCMonth() + n;
+  const lastDay = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m, Math.min(dt.getUTCDate(), lastDay)));
+}
+function fmtSpan(firstIso, lastIso) {
+  const first = toDate(firstIso), last = toDate(lastIso);
+  const end = new Date(last.getTime() + DAY);
+  let months = (end.getUTCFullYear() - first.getUTCFullYear()) * 12 + end.getUTCMonth() - first.getUTCMonth();
+  if (addMonths(first, months) > end) months -= 1;
+  const years = Math.floor(months / 12);
+  if (years < 1) return plural(Math.round((last - first) / DAY) + 1, "day");
+  const days = Math.round((end - addMonths(first, months)) / DAY);
+  const parts = [[years, "year"], [months % 12, "month"], [days, "day"]]
+    .filter(([n]) => n).map(([n, unit]) => plural(n, unit));
+  return parts.length < 3 ? parts.join(" and ") : `${parts[0]}, ${parts[1]}, and ${parts[2]}`;
+}
+
+function percentileColor(pct, part) {
+  const i = part === "bar" ? 1 : 2;
+  if (pct <= PERCENTILE_STOPS[0][0]) return PERCENTILE_STOPS[0][i];
+  for (let k = 1; k < PERCENTILE_STOPS.length; k++) {
+    const lo = PERCENTILE_STOPS[k - 1], hi = PERCENTILE_STOPS[k];
+    if (pct <= hi[0]) return d3.interpolateRgb(lo[i], hi[i])((pct - lo[0]) / (hi[0] - lo[0]));
+  }
+  return PERCENTILE_STOPS[PERCENTILE_STOPS.length - 1][i];
+}
+
+const tooltip = d3.select("#tooltip");
+function showTip(event, lines) {
+  tooltip.style("display", "block").html("");
+  lines.forEach((line, i) => tooltip.append("div").style("font-weight", i ? null : 700).text(line));
+  const box = tooltip.node().getBoundingClientRect();
+  tooltip.style("left", `${Math.min(event.clientX + 14, window.innerWidth - box.width - 4)}px`)
+         .style("top", `${Math.min(event.clientY + 14, window.innerHeight - box.height - 4)}px`);
+}
+const hideTip = () => tooltip.style("display", "none");
+
+// --------------------------------------------------
+// Station search (same rules as the homepage and the Streamlit search bar)
+// --------------------------------------------------
+
+function setupSearch(stations) {
+  const input = $("search"), list = $("suggestions");
+  let shown = [], active = -1;
+
+  function search(text) {
+    const words = text.toLowerCase().replace(/&/g, " ").split(/\s+/).filter(Boolean);
+    if (!words.length) return [];
+    const typed = text.trim();
+    const hits = stations.filter(s => s.station_id === typed || words.every(w => s.lower.includes(w)));
+    const starts = hits.filter(s => s.lower.startsWith(words[0]));
+    return starts.concat(hits.filter(s => !s.lower.startsWith(words[0]))).slice(0, MAX_SUGGESTIONS);
+  }
+  function close() { list.hidden = true; input.setAttribute("aria-expanded", "false"); shown = []; active = -1; }
+  function render() {
+    list.replaceChildren();
+    if (!input.value.trim()) { close(); return; }
+    shown = search(input.value);
+    if (!shown.length) list.append(el("li", "empty", "No matching stations"));
+    shown.forEach((s, i) => {
+      const li = el("li", i === active ? "active" : "", s.name);
+      li.setAttribute("role", "option");
+      if (s.is_retired) li.append(" ", el("span", "retired", "(retired)"));
+      li.addEventListener("mousedown", e => { e.preventDefault(); open(s); });
+      li.addEventListener("mouseenter", () => setActive(i));
+      list.append(li);
+    });
+    list.hidden = false;
+    input.setAttribute("aria-expanded", "true");
+  }
+  function setActive(i) {
+    active = i;
+    [...list.children].forEach((li, j) => li.classList.toggle("active", j === active));
+    if (list.children[active]) list.children[active].scrollIntoView({ block: "nearest" });
+  }
+  function open(s) { window.location.search = `?station=${encodeURIComponent(s.station_id)}`; }
+
+  input.addEventListener("input", () => { active = -1; render(); });
+  input.addEventListener("focus", render);
+  input.addEventListener("blur", close);
+  input.addEventListener("keydown", e => {
+    if (e.key === "ArrowDown" && shown.length) { e.preventDefault(); setActive((active + 1) % shown.length); }
+    else if (e.key === "ArrowUp" && shown.length) { e.preventDefault(); setActive((active - 1 + shown.length) % shown.length); }
+    else if (e.key === "Enter" && shown.length) { e.preventDefault(); open(shown[Math.max(active, 0)]); }
+    else if (e.key === "Escape") { input.value = ""; close(); }
+  });
+}
+
+// --------------------------------------------------
+// Left card: location map, bio, yearly table
+// --------------------------------------------------
+
+function renderLocationMap(s) {
+  const map = new maplibregl.Map({
+    container: "loc-map", style: BASEMAP, center: [s.lon, s.lat], zoom: 15,
+    interactive: false, attributionControl: { compact: true },
+  });
+  map.on("load", () => {
+    map.addSource("here", { type: "geojson", data: { type: "Point", coordinates: [s.lon, s.lat] } });
+    map.addLayer({ id: "here", type: "circle", source: "here", paint: {
+      "circle-radius": 7, "circle-color": COLORS.red, "circle-stroke-color": "#fff", "circle-stroke-width": 2,
+    } });
+  });
+}
+
+// (first day in service, days in service) as text. Same as service_stats()
+// in station_savant.py.
+function serviceStats(s, meta) {
+  if (!s.first_trip_day) return ["No trips in loaded data", "—"];
+  const last = s.is_retired && s.last_trip_day ? s.last_trip_day : meta.data_end;
+  const span = fmtSpan(s.first_trip_day, last);
+  const startPlus2 = toISO(new Date(toDate(meta.data_start).getTime() + 2 * DAY));
+  if (s.first_trip_day <= startPlus2) {
+    return [`Before ${fmtDate(meta.data_start)} (start of loaded data)`, `At least ${span}`];
+  }
+  return [fmtDate(s.first_trip_day), span];
+}
+
+function renderBio(s, meta) {
+  $("bio-name").textContent = s.name;
+  if (s.is_retired) {
+    $("bio-note").hidden = false;
+    $("bio-note").textContent = s.last_trip_day ? `Retired station · last trip ${fmtDate(s.last_trip_day)}` : "Retired station";
+  }
+  const parts = s.name.split("&").map(p => p.trim());
+  const [firstDay, daysInService] = serviceStats(s, meta);
+  const rows = [
+    ["Cross streets", parts.length > 1 ? parts.join(" / ") : "—"],
+    ["Neighborhood", s.community ? `${s.community}${s.region ? ` (${REGION_LABELS[s.region] || s.region})` : ""}` : "Outside Chicago"],
+    ["First day in service", firstDay],
+    ["Days in service", daysInService],
+    ["Docks", s.capacity == null ? "—" : String(s.capacity)],
+  ];
+  const box = $("bio-lines");
+  for (const [label, value] of rows) {
+    const line = el("div");
+    line.append(el("span", "bio-label", `${label}: `), value);
+    box.append(line);
+  }
+}
+
+function renderYearly(s, meta) {
+  if (!s.years || !s.years.length) return;
+  const cell = (count, days) =>
+    `${fmt(count)} <span class="yr-avg">(${days ? fmt1(count / days) : "—"})</span>`;
+  const body = s.years.map(([year, arr, dep, rush, days]) =>
+    `<tr><td>${year}</td><td>${cell(arr, days)}</td><td>${cell(dep, days)}</td>` +
+    `<td>${cell(arr + dep, days)}</td><td>${Math.round(rush * 100)}%</td></tr>`).join("");
+  $("yr-table").innerHTML =
+    "<thead><tr><th>Year</th><th>Arrivals</th><th>Departures</th><th>Total</th><th>Rush hour %</th></tr></thead>" +
+    `<tbody>${body}</tbody>`;
+  $("yr-caption").textContent =
+    "Avg per day in parentheses: loaded days the station was in service that year, " +
+    "including days with no trips. Rush hour % is the share of all arrivals and " +
+    `departures that fall on a weekday (Mon–Fri) from ${meta.rush_hour_label}; holidays count as weekdays.`;
+}
+
+// --------------------------------------------------
+// Middle card: percentile sliders
+// --------------------------------------------------
+
+function renderPercentiles(s, meta) {
+  $("pct-title").textContent = `Percentile rankings (${meta.percentile_period})`;
+  const p = s.percentiles;
+  const box = $("pct");
+  if (!p) { box.append(el("p", "caption", `No trips in ${meta.percentile_period}, so no rankings.`)); return; }
+  if (!p.is_ranked) {
+    box.append(el("p", "caption", `Not ranked: ${p.days} days in service in ${meta.percentile_period}; ` +
+                                  `rankings need ${meta.min_ranked_days} or more.`));
+    return;
+  }
+  const n = p.region_ranked_stations;
+  const group = p.region ? `${fmt(n)} ${REGION_LABELS[p.region] || p.region} stations`
+                         : `${fmt(n)} stations outside Chicago`;
+  $("pct-group").textContent = `Ranked among ${group}.`;
+
+  const ticks = PERCENTILE_TICKS.map(t => `<div class="pct-tick" style="left:${t}%"></div>`).join("");
+  box.innerHTML = PERCENTILE_GROUPS.map(rows => '<div class="pct-group">' + rows
+    .filter(([, valueCol, pctCol]) => p[pctCol] != null && p[valueCol] != null)
+    .map(([label, valueCol, pctCol, kind]) => {
+      const pct = p[pctCol], value = p[valueCol];
+      const shown = kind === "share" ? `${Math.round(value * 100)}%` : `${fmt1(value)}/day`;
+      const tipValue = kind === "share" ? `${(value * 100).toFixed(1)}% of arrivals and departures` : `${fmt1(value)} per day`;
+      return `<div class="pct-row" title="${label}: ${tipValue}, ${ordinal(pct)} percentile of ${group}">
+        <div>${label}</div>
+        <div class="pct-track">
+          <div class="pct-line"></div>
+          <div class="pct-fill" style="width:calc(${pct}% + 14px); background:${percentileColor(pct, "bar")}"></div>
+          ${ticks}
+          <div class="pct-dot" style="left:${pct}%; background:${percentileColor(pct, "dot")}"><span class="pct-num">${pct}</span></div>
+        </div>
+        <div class="pct-value">${shown}</div>
+      </div>`;
+    }).join("") + "</div>").join("");
+}
+
+// --------------------------------------------------
+// Right card: where riders went / came from (last 30 days)
+// --------------------------------------------------
+// From the station's trip_ends (export_station_pages_json.py): trip ends at
+// stations, and dockless ends grouped onto a ~100 m grid.
+
+const TRIP_WORDS = {
+  went: { word: "went", other: "came from", points: "End points", trips: "trips that started here",
+          dots: "ended", noStation: "No station (bike left outside a dock)" },
+  came_from: { word: "came from", other: "went", points: "Start points", trips: "trips that ended here",
+               dots: "started", noStation: "No station (bike picked up outside a dock)" },
+};
+
+function renderTripMap(s, meta) {
+  const ends = s.trip_ends;
+  const caption = $("trip-caption");
+  const period = `${fmtDate(meta.trip_map_first_day)} – ${fmtDate(meta.data_end)}`;
+  // Title: "Where riders went in the last 30 days" (TRIP_MAP_DAYS in the export).
+  const nDays = Math.round((toDate(meta.data_end) - toDate(meta.trip_map_first_day)) / DAY) + 1;
+  $("trip-days").textContent = ` in the last ${nDays} days`;
+  if (!ends) {
+    $("trip-map").hidden = true;
+    $("trip-toggle").disabled = true;
+    caption.textContent = `No trips started or ended here from ${period}.`;
+    return;
+  }
+  let mode = "went";
+
+  const map = new maplibregl.Map({
+    container: "trip-map", style: BASEMAP, center: [s.lon, s.lat], zoom: 12,
+    attributionControl: { compact: true },
+  });
+  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+  map.scrollZoom.disable();
+  map.on("click", () => map.scrollZoom.enable());
+  const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 8 });
+
+  function update(fit) {
+    if (!map.getSource("trips")) return;  // map still loading
+    const words = TRIP_WORDS[mode];
+    const points = ends[mode];
+    const max = d3.max(points, p => p[3]) || 1;
+    map.getSource("trips").setData({ type: "FeatureCollection", features: points.map(([lat, lng, name, trips]) => ({
+      type: "Feature", geometry: { type: "Point", coordinates: [lng, lat] },
+      // Dot area grows with the trip count.
+      properties: { label: `${name || words.noStation}: ${plural(trips, "trip")}`,
+                    r: 2 + 16 * Math.sqrt(trips / max), dockless: !name },
+    })) });
+
+    const round = ends.round_trips[mode];
+    const total = d3.sum(points, p => p[3]) + round;
+    $("trip-toggle").textContent = words.word;
+    caption.textContent = total
+      ? `${words.points} of the ${fmt(total)} ${words.trips} (${period})` +
+        `${round ? `, ${fmt(round)} of them round trips` : ""}. Bigger dots mean more trips ` +
+        `${words.dots} there; red is this station, lighter dots are trips with no station. ` +
+        `Click “${words.word}” to see where trips ${words.other}.`
+      : `No ${words.trips} from ${period}. Click “${words.word}” to see where trips ${words.other}.`;
+
+    if (fit && points.length) {
+      const lons = points.map(p => p[1]).concat(s.lon), lats = points.map(p => p[0]).concat(s.lat);
+      map.fitBounds([[d3.min(lons), d3.min(lats)], [d3.max(lons), d3.max(lats)]],
+                    { padding: 30, maxZoom: 15, animate: false });
+    }
+  }
+
+  map.on("load", () => {
+    map.addSource("trips", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+    map.addLayer({ id: "trips", type: "circle", source: "trips", paint: {
+      "circle-radius": ["get", "r"],
+      "circle-color": ["case", ["get", "dockless"], "#7fb3cc", COLORS.blue],
+      "circle-opacity": 0.7, "circle-stroke-color": "#fff", "circle-stroke-width": 1,
+    } });
+    map.addSource("here", { type: "geojson", data: { type: "Point", coordinates: [s.lon, s.lat] } });
+    map.addLayer({ id: "here", type: "circle", source: "here", paint: {
+      "circle-radius": 6, "circle-color": COLORS.red, "circle-stroke-color": "#fff", "circle-stroke-width": 2,
+    } });
+    map.on("mouseenter", "trips", e => {
+      map.getCanvas().style.cursor = "pointer";
+      popup.setLngLat(e.features[0].geometry.coordinates).setText(e.features[0].properties.label).addTo(map);
+    });
+    map.on("mouseleave", "trips", () => { map.getCanvas().style.cursor = ""; popup.remove(); });
+    update(true);
+  });
+
+  $("trip-toggle").addEventListener("click", () => {
+    mode = mode === "went" ? "came_from" : "went";
+    update(true);
+  });
+}
+
+// --------------------------------------------------
+// Below the fold: hourly bars, monthly stats, daily line
+// --------------------------------------------------
+
+const hourLabel = h => `${h % 12 || 12}${h < 12 ? "a" : "p"}`;
+
+// Grouped bars (arrivals, departures) by hour, on a shared y-scale.
+function hourlyChart(container, rows, days, yMax) {
+  const width = container.clientWidth || 500, height = 300;
+  const margin = { top: 8, right: 8, bottom: 36, left: 44 };
+  const data = rows.map(([dep, arr], hour) => ({
+    hour, values: [["Arrivals", arr, days ? arr / days : 0, COLORS.arrivals],
+                   ["Departures", dep, days ? dep / days : 0, COLORS.departures]],
+  }));
+  const x = d3.scaleBand().domain(d3.range(24)).range([margin.left, width - margin.right]).paddingInner(0.25);
+  const xi = d3.scaleBand().domain([0, 1]).range([0, x.bandwidth()]).paddingInner(0.08);
+  const y = d3.scaleLinear().domain([0, yMax]).nice().range([height - margin.bottom, margin.top]);
+
+  const svg = d3.select(container).append("svg").attr("viewBox", `0 0 ${width} ${height}`);
+  svg.append("g").attr("class", "grid").attr("transform", `translate(${margin.left},0)`)
+    .call(d3.axisLeft(y).ticks(5).tickSize(-(width - margin.left - margin.right)).tickFormat(""))
+    .call(g => g.select(".domain").remove());
+  svg.append("g").attr("transform", `translate(0,${height - margin.bottom})`)
+    .call(d3.axisBottom(x).tickValues(d3.range(0, 24, 3)).tickFormat(hourLabel));
+  svg.append("g").attr("transform", `translate(${margin.left},0)`).call(d3.axisLeft(y).ticks(5));
+  svg.append("text").attr("x", (margin.left + width) / 2).attr("y", height - 4)
+    .attr("text-anchor", "middle").text("Hour of day");
+
+  svg.append("g").selectAll("g").data(data).join("g")
+    .attr("transform", d => `translate(${x(d.hour)},0)`)
+    .selectAll("rect").data(d => d.values.map(v => [d.hour, ...v])).join("rect")
+      .attr("x", (d, i) => xi(i)).attr("width", xi.bandwidth())
+      .attr("y", d => y(d[3])).attr("height", d => y(0) - y(d[3]))
+      .attr("fill", d => d[4])
+      .on("mousemove", (event, [hour, series, total, avg]) =>
+        showTip(event, [`${hourLabel(hour)} · ${series}`, `${fmt1(avg)} per day avg`, `${fmt(total)} total`]))
+      .on("mouseleave", hideTip);
+}
+
+function renderHourly(s, monthDays) {
+  const draw = () => {
+    for (const id of ["hour-wkd", "hour-wke"]) $(id).replaceChildren();
+    const { weekday, weekend } = s.hourly;
+    const avg = (rows, days) => d3.max(rows, ([dep, arr]) => Math.max(dep, arr) / (days || 1));
+    const yMax = Math.max(avg(weekday, monthDays.weekday), avg(weekend, monthDays.weekend)) || 1;
+    $("hour-wkd-title").innerHTML = `<b>Weekdays</b> · avg over ${fmt(monthDays.weekday)} days`;
+    $("hour-wke-title").innerHTML = `<b>Weekends</b> · avg over ${fmt(monthDays.weekend)} days`;
+    hourlyChart($("hour-wkd"), weekday, monthDays.weekday, yMax);
+    hourlyChart($("hour-wke"), weekend, monthDays.weekend, yMax);
+  };
+  draw();
+  return draw;
+}
+
+function renderMonthly(s, meta) {
+  $("m-caption").textContent =
+    `Docked trips only (dockless e-bike and scooter trips have no station). ` +
+    `Loaded data: ${fmtDate(meta.data_start)} – ${fmtDate(meta.data_end)}.`;
+  const rows = s.months.map(([month, dep, arr, member, ebike, median]) => {
+    const days = (meta.months[month] || [0])[0];
+    return { label: fmtMonth(month), days, dep, arr, member, ebike, median };
+  });
+  const t = s.total;
+  const totalDays = d3.sum(rows, r => r.days);
+  rows.push({ label: "Total", days: totalDays, dep: t.departures, arr: t.arrivals,
+              member: t.member_share, ebike: t.ebike_share, median: t.median_min, total: true });
+
+  const metrics = [
+    ["Departures", fmt(t.departures)],
+    ["Arrivals", fmt(t.arrivals)],
+    ["Total per day", fmt1((t.departures + t.arrivals) / (totalDays || 1))],
+    ["Member %", `${Math.round(t.member_share * 100)}%`],
+    ["E-bike %", `${Math.round(t.ebike_share * 100)}%`],
+  ];
+  $("metrics").innerHTML = metrics.map(([label, value]) =>
+    `<div class="metric"><div class="label">${label}</div><div class="value">${value}</div></div>`).join("");
+
+  const pct = v => (v == null ? "—" : `${Math.round(v * 100)}%`);
+  $("m-table").innerHTML =
+    "<thead><tr><th>Month</th><th>Days</th><th>Departures</th><th>Arrivals</th><th>Total</th>" +
+    "<th>Per day</th><th>Member %</th><th>E-bike %</th>" +
+    '<th title="Median duration of departures from this station.">Median trip (min)</th></tr></thead><tbody>' +
+    rows.map(r => `<tr class="${r.total ? "total" : ""}"><td>${r.label}</td><td>${r.days}</td>` +
+      `<td>${fmt(r.dep)}</td><td>${fmt(r.arr)}</td><td>${fmt(r.dep + r.arr)}</td>` +
+      `<td>${r.days ? fmt1((r.dep + r.arr) / r.days) : "—"}</td><td>${pct(r.member)}</td>` +
+      `<td>${pct(r.ebike)}</td><td>${r.median == null ? "—" : fmt1(r.median)}</td></tr>`).join("") +
+    "</tbody>";
+}
+
+// Line of arrivals + departures per day; breaks at days with no loaded data.
+function renderDaily(s, meta) {
+  const box = $("daily");
+  box.replaceChildren();
+  const loaded = new Map(s.daily.map(([day, dep, arr]) => [day, { dep, arr }]));
+  const days = [];
+  for (let t = toDate(meta.daily_first_day).getTime(); t <= toDate(meta.data_end).getTime(); t += DAY) {
+    const iso = toISO(new Date(t));
+    const v = loaded.get(iso);
+    days.push({ iso, date: new Date(t), dep: v ? v.dep : null, arr: v ? v.arr : null,
+                total: v ? v.dep + v.arr : null });
+  }
+
+  const width = box.clientWidth || 900, height = 260;
+  const margin = { top: 10, right: 12, bottom: 28, left: 48 };
+  const x = d3.scaleUtc().domain(d3.extent(days, d => d.date)).range([margin.left, width - margin.right]);
+  const y = d3.scaleLinear().domain([0, d3.max(days, d => d.total) || 1]).nice()
+    .range([height - margin.bottom, margin.top]);
+
+  const svg = d3.select(box).append("svg").attr("viewBox", `0 0 ${width} ${height}`);
+  svg.append("g").attr("class", "grid").attr("transform", `translate(${margin.left},0)`)
+    .call(d3.axisLeft(y).ticks(5).tickSize(-(width - margin.left - margin.right)).tickFormat(""))
+    .call(g => g.select(".domain").remove());
+  svg.append("g").attr("transform", `translate(0,${height - margin.bottom})`)
+    .call(d3.axisBottom(x).ticks(width / 90).tickFormat(d3.utcFormat("%b %-d")));
+  svg.append("g").attr("transform", `translate(${margin.left},0)`).call(d3.axisLeft(y).ticks(5));
+
+  svg.append("path").datum(days).attr("fill", "none").attr("stroke", COLORS.arrivals).attr("stroke-width", 2)
+    .attr("d", d3.line().defined(d => d.total !== null).x(d => x(d.date)).y(d => y(d.total)));
+
+  // Hover: a rule and a dot at the nearest day, with a tooltip.
+  const rule = svg.append("line").attr("stroke", "gray").attr("opacity", 0.4)
+    .attr("y1", margin.top).attr("y2", height - margin.bottom).style("display", "none");
+  const dot = svg.append("circle").attr("r", 5).attr("fill", COLORS.arrivals).style("display", "none");
+  const bisect = d3.bisector(d => d.date).center;
+  svg.append("rect").attr("x", margin.left).attr("y", margin.top)
+    .attr("width", width - margin.left - margin.right).attr("height", height - margin.top - margin.bottom)
+    .attr("fill", "transparent")
+    .on("mousemove", event => {
+      const [mx] = d3.pointer(event);
+      const d = days[bisect(days, x.invert(mx))];
+      if (!d || d.total === null) { rule.style("display", "none"); dot.style("display", "none"); hideTip(); return; }
+      rule.style("display", null).attr("x1", x(d.date)).attr("x2", x(d.date));
+      dot.style("display", null).attr("cx", x(d.date)).attr("cy", y(d.total));
+      showTip(event, [d3.utcFormat("%a %b %-d, %Y")(d.date), `Total: ${fmt(d.total)}`,
+                      `Arrivals: ${fmt(d.arr)}`, `Departures: ${fmt(d.dep)}`]);
+    })
+    .on("mouseleave", () => { rule.style("display", "none"); dot.style("display", "none"); hideTip(); });
+
+  $("daily-caption").textContent =
+    `${fmtDate(meta.daily_first_day)} – ${fmtDate(meta.data_end)} (ends at the last loaded day). ` +
+    "Breaks in the line are days with no loaded data.";
+}
+
+// --------------------------------------------------
+// Load
+// --------------------------------------------------
+
+function showMessage(text) { $("message").hidden = false; $("message").textContent = text; $("page").hidden = true; }
+
+async function main() {
+  const stationId = new URLSearchParams(window.location.search).get("station");
+
+  const [meta, mapJson] = await Promise.all([
+    fetch(META_URL).then(r => r.json()),
+    fetch(MAP_STATIONS_URL).then(r => r.json()),
+  ]);
+  const mapStations = mapJson.stations;
+  setupSearch(mapStations.map(s => ({ ...s, lower: s.name.toLowerCase() })));
+
+  if (!stationId) { showMessage("Search for a station to see its page."); return; }
+  const res = await fetch(`${STATION_DIR}${fileKey(stationId)}.json`);
+  if (!res.ok) { showMessage(`No station with ID “${stationId}”.`); return; }
+  const s = await res.json();
+
+  document.title = `${s.name} – Station Savant`;
+  $("message").hidden = true;
+  $("page").hidden = false;
+
+  renderLocationMap(s);
+  renderBio(s, meta);
+  renderYearly(s, meta);
+  renderPercentiles(s, meta);
+  renderTripMap(s, meta);
+
+  const total = s.total;
+  if (!s.months || !total || total.departures + total.arrivals === 0) {
+    $("below").hidden = true;
+    $("no-trips").hidden = false;
+    return;
+  }
+  // Weekday / weekend days over the station's loaded months (same as the
+  // Streamlit page), for the hourly averages.
+  const monthDays = {
+    weekday: d3.sum(s.months, ([m]) => (meta.months[m] || [0, 0, 0])[1]),
+    weekend: d3.sum(s.months, ([m]) => (meta.months[m] || [0, 0, 0])[2]),
+  };
+  const redrawHourly = renderHourly(s, monthDays);
+  renderMonthly(s, meta);
+  renderDaily(s, meta);
+
+  // Charts are drawn to the page width; redraw them when it changes.
+  let timer;
+  window.addEventListener("resize", () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => { redrawHourly(); renderDaily(s, meta); }, 200);
+  });
+}
+
+main().catch(err => {
+  console.error(err);
+  showMessage("Couldn't load the station data. If you opened this file directly, " +
+              "run a local web server (python -m http.server) in the web folder instead.");
+});
+</script>
+</body>
+</html>

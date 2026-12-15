@@ -20,10 +20,12 @@ Steps (stops at the first failure):
                                     homepage reads its stations.json too)
     7. export_homepage_json.py   -> rebuilds web\\json\\trends.json
                                     (JavaScript homepage)
+    8. export_station_pages_json.py -> rebuilds web\\station\\json\\
+                                    (JavaScript `Station Savant` pages)
 
-Steps 6 and 7 only write the JSON files. To update the live pages on
-GitHub Pages, commit `web/station_map/json` and `web/json` and push
-afterwards (printed at the end as a reminder).
+Steps 6 to 8 only write the JSON files. To update the live pages on
+GitHub Pages, commit `web/station_map/json`, `web/json` and
+`web/station/json` and push afterwards (printed at the end as a reminder).
 """
 
 import re
@@ -63,6 +65,7 @@ SCRIPT_STEPS = [
     (5, "copy_to_neon.py"),
     (6, "export_station_map_json.py"),
     (7, "export_homepage_json.py"),
+    (8, "export_station_pages_json.py"),
 ]
 TOTAL_STEPS = 1 + len(SCRIPT_STEPS)
 
@@ -185,7 +188,7 @@ print(f"Step time: {time.time() - step_start:.0f}s")
 
 
 # --------------------------------------------------
-# 2-7. Rebuild matching, community areas and app tables, copy to Neon,
+# 2-8. Rebuild matching, community areas and app tables, copy to Neon,
 #      export the JSON for the JavaScript pages
 # --------------------------------------------------
 
@@ -208,6 +211,6 @@ for step, script in SCRIPT_STEPS:
 print(f"\nMONTHLY REFRESH COMPLETE: {month}")
 print("\nTo update the live JavaScript pages, commit the new JSON and push:")
 print("    git status --short")
-print("    git add web/station_map/json web/json")
+print("    git add web/station_map/json web/json web/station/json")
 print(f'    git commit -m "Web data through {month}"')
 print("    git push")
