@@ -430,6 +430,13 @@ function renderPercentiles(s, meta) {
 // From the station's trip_ends (export_station_pages_json.py): trip ends at
 // stations, and dockless ends grouped onto a ~100 m grid.
 
+// Dot size, the same on every station page: radius = TRIP_DOT_PX x the square
+// root of the trip count, so dot area is proportional to trips (1 trip: 3 px,
+// 4 trips: 6 px, 25 trips: 15 px, 100 trips: 30 px), up to TRIP_DOT_MAX_PX.
+const TRIP_DOT_PX = 3;
+const TRIP_DOT_MAX_PX = 36;
+const dotRadius = trips => Math.min(TRIP_DOT_PX * Math.sqrt(trips), TRIP_DOT_MAX_PX);
+
 const TRIP_WORDS = {
   went: { word: "went", other: "came from", points: "End points", trips: "trips that started here",
           dots: "ended", noStation: "No station (bike left outside a dock)" },
@@ -465,12 +472,10 @@ function renderTripMap(s, meta) {
     if (!map.getSource("trips")) return;  // map still loading
     const words = TRIP_WORDS[mode];
     const points = ends[mode];
-    const max = d3.max(points, p => p[3]) || 1;
     map.getSource("trips").setData({ type: "FeatureCollection", features: points.map(([lat, lng, name, trips]) => ({
       type: "Feature", geometry: { type: "Point", coordinates: [lng, lat] },
-      // Dot area grows with the trip count.
       properties: { label: `${name || words.noStation}: ${plural(trips, "trip")}`,
-                    r: 2 + 16 * Math.sqrt(trips / max), dockless: !name },
+                    r: dotRadius(trips), dockless: !name },
     })) });
 
     const round = ends.round_trips[mode];
@@ -478,8 +483,8 @@ function renderTripMap(s, meta) {
     $("trip-toggle").textContent = words.word;
     caption.textContent = total
       ? `${words.points} of the ${fmt(total)} ${words.trips} (${period})` +
-        `${round ? `, ${fmt(round)} of them round trips` : ""}. Bigger dots mean more trips ` +
-        `${words.dots} there; red is this station, lighter dots are trips with no station. ` +
+        `${round === 1 ? ", 1 of them a round trip" : round ? `, ${fmt(round)} of them round trips` : ""}. ` +
+        `Black dots are trips with no station. ` +
         `Click “${words.word}” to see where trips ${words.other}.`
       : `No ${words.trips} from ${period}. Click “${words.word}” to see where trips ${words.other}.`;
 
@@ -494,7 +499,8 @@ function renderTripMap(s, meta) {
     map.addSource("trips", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
     map.addLayer({ id: "trips", type: "circle", source: "trips", paint: {
       "circle-radius": ["get", "r"],
-      "circle-color": ["case", ["get", "dockless"], "#7fb3cc", COLORS.blue],
+      // Trip ends at a station: blue. Dockless trip ends (no station): black.
+      "circle-color": ["case", ["get", "dockless"], "#000000", COLORS.blue],
       "circle-opacity": 0.7, "circle-stroke-color": "#fff", "circle-stroke-width": 1,
     } });
     map.addSource("here", { type: "geojson", data: { type: "Point", coordinates: [s.lon, s.lat] } });
