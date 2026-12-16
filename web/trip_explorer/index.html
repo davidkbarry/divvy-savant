@@ -1,0 +1,878 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trip Explorer – Divvy Savant</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto+Condensed:wght@400;600;700&display=swap">
+<!-- MapLibre draws the map; D3 draws the charts. -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+<!-- Shared colors, fonts, top bar, footer, search box and helpers (web/assets/). -->
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/site.js"></script>
+
+<style>
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 0 24px; }
+  h1 { font-size: 2.4rem; line-height: 1.2; margin: 16px 0 4px; }
+  h2 { font-size: 1.6rem; margin: 0; }
+  h3 { font-size: 1.1rem; margin: 0 0 6px; }
+  .caption { color: var(--muted); font-size: 0.85rem; line-height: 1.45; margin: 6px 0 0; }
+  [hidden] { display: none !important; }
+
+  /* Filters. */
+  .filters { border: 1px solid var(--blue); padding: 16px; margin: 16px 0 24px; }
+  .row { display: grid; gap: 16px 24px; }
+  .places { grid-template-columns: 1fr auto 1fr; align-items: end; }
+  .when { grid-template-columns: auto auto minmax(260px, 1fr); margin-top: 18px; align-items: start; }
+  .field { min-width: 0; }
+  .label { font-weight: 700; font-size: 0.95rem; margin-bottom: 6px; }
+  .label-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+  .label-row .label { margin: 0; }
+  .filters .ss-list { left: 0; right: auto; max-width: calc(100vw - 48px); }
+  button, select, input { font: inherit; color: inherit; }
+  select, input[type="date"] {
+    border: 1px solid var(--line); background: var(--soft); padding: 7px 10px; border-radius: 0; height: 37px;
+  }
+  select { width: 100%; }
+  .btn {
+    border: 1px solid var(--line); background: #fff; padding: 4px 10px; cursor: pointer; font-size: 0.9rem;
+  }
+  .btn:hover { border-color: var(--blue); color: var(--blue); }
+  .btn.on { background: var(--blue); border-color: var(--blue); color: #fff; }
+  .btn:disabled { opacity: 0.4; cursor: default; border-color: var(--line); color: inherit; }
+  .group { display: flex; flex-wrap: wrap; }
+  .group .btn + .btn { margin-left: -1px; }
+  .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .presets .btn { font-size: 0.82rem; padding: 3px 8px; }
+  .dates { display: flex; align-items: center; gap: 8px; }
+  #swap { height: 37px; }
+  :is(.btn, select, input, a):focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  .ss-box input:focus-visible { outline: none; }
+
+  /* Time slider: two range inputs on one track. The first handle can pass
+     the second, for ranges that run past midnight. */
+  .time { position: relative; height: 24px; margin-top: 4px; }
+  .time .track, .time .fill { position: absolute; top: 9px; height: 6px; }
+  .time .track { left: 0; right: 0; background: #e3e9ed; }
+  .time .fill { background: var(--blue); }
+  .time input {
+    position: absolute; inset: 0; width: 100%; height: 24px; margin: 0; background: none;
+    appearance: none; -webkit-appearance: none; pointer-events: none;
+  }
+  .time input::-webkit-slider-runnable-track { background: none; }
+  .time input::-moz-range-track { background: none; }
+  .time input::-webkit-slider-thumb {
+    -webkit-appearance: none; pointer-events: auto; cursor: pointer; width: 20px; height: 20px;
+    border-radius: 50%; border: 2px solid #fff; background: var(--blue); box-shadow: 0 0 0 1px var(--blue);
+  }
+  .time input::-moz-range-thumb {
+    pointer-events: auto; cursor: pointer; width: 16px; height: 16px;
+    border-radius: 50%; border: 2px solid #fff; background: var(--blue); box-shadow: 0 0 0 1px var(--blue);
+  }
+
+  /* Results. */
+  .message { padding: 12px 0 16px; color: var(--muted); font-size: 1.1rem; }
+  #results.loading { opacity: 0.45; }
+  .metrics { display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; margin: 14px 0 20px; }
+  .metric .name { color: var(--muted); font-size: 0.9rem; }
+  .metric .value { font-size: 2rem; font-weight: 700; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
+  .two > * { min-width: 0; }
+  #map { height: 520px; border: 1px solid var(--line); }
+  .solo #map { height: 560px; }
+  .two.solo { grid-template-columns: 1fr; }
+  .chart { margin-bottom: 20px; }
+  .chart svg { display: block; width: 100%; }
+  .chart text { font-family: "Roboto Condensed", sans-serif; font-size: 12px; fill: var(--muted); }
+  .chart .domain, .chart .tick line { stroke: #cfd6dc; }
+  .chart .grid line { stroke: #eef1f4; }
+  .chart rect.bar { fill: var(--blue); }
+  .chart g.slot:hover rect.bar { fill: #1b5f80; }
+
+  .table-wrap { overflow-x: auto; border: 1px solid var(--line); margin-top: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+  th { background: var(--soft); text-align: left; font-weight: 600; padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  td { padding: 5px 10px; border-bottom: 1px solid rgba(128, 128, 128, 0.12); }
+  td:not(.station) { white-space: nowrap; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  #more { margin-top: 10px; }
+
+  #tooltip {
+    position: fixed; z-index: 30; pointer-events: none; display: none;
+    padding: 6px 9px; background: var(--ink); color: #fff; font-size: 0.8rem; line-height: 1.4;
+  }
+
+
+  @media (max-width: 960px) {
+    .when { grid-template-columns: 1fr; }
+    .two { grid-template-columns: 1fr; }
+    #map, .solo #map { height: 400px; }
+  }
+  @media (max-width: 640px) {
+    .wrap { padding: 0 16px; }
+    .places { grid-template-columns: 1fr; }
+    #to-type .btn { padding: 4px 7px; }
+    #swap { justify-self: start; }
+    .metrics { grid-template-columns: repeat(2, 1fr); }
+    .dates input { min-width: 0; flex: 1; }
+  }
+</style>
+</head>
+<body>
+
+<!-- Site top bar, filled in by assets/site.js. -->
+<header id="site-topbar" data-page="trip_explorer"></header>
+
+<main class="wrap">
+  <h1>Trip Explorer</h1>
+
+  <section class="filters" aria-label="Filters">
+    <div class="row places">
+      <div class="field">
+        <div class="label-row"><label class="label" for="from">Departure station</label></div>
+        <div class="ss-wrap">
+          <div class="ss-box">
+            <input id="from" type="text" placeholder="Search stations" autocomplete="off" spellcheck="false"
+                   role="combobox" aria-expanded="false" aria-controls="from-list">
+          </div>
+          <ul class="ss-list" id="from-list" role="listbox" hidden></ul>
+        </div>
+      </div>
+      <button class="btn" id="swap" type="button" title="Swap the departure and arrival stations">⇄ Swap</button>
+      <div class="field">
+        <div class="label-row">
+          <span class="label">Arrival</span>
+          <div class="group" id="to-type" role="group" aria-label="Arrival type">
+            <button class="btn" type="button" data-type="any">Anywhere</button>
+            <button class="btn" type="button" data-type="station">Station</button>
+            <button class="btn" type="button" data-type="community">Neighborhood</button>
+            <button class="btn" type="button" data-type="region">Region</button>
+          </div>
+        </div>
+        <div class="ss-wrap" id="to-station">
+          <div class="ss-box">
+            <input id="to" type="text" placeholder="Search stations" autocomplete="off" spellcheck="false"
+                   aria-label="Arrival station" role="combobox" aria-expanded="false" aria-controls="to-list">
+          </div>
+          <ul class="ss-list" id="to-list" role="listbox" hidden></ul>
+        </div>
+        <select id="to-community" aria-label="Arrival neighborhood"></select>
+        <select id="to-region" aria-label="Arrival Region"></select>
+        <select id="to-any" disabled aria-label="Arrival"><option>Anywhere</option></select>
+      </div>
+    </div>
+
+    <div class="row when">
+      <div class="field">
+        <div class="label">Dates</div>
+        <div class="dates">
+          <input type="date" id="start" aria-label="First date"> to
+          <input type="date" id="end" aria-label="Last date">
+        </div>
+        <div class="presets" id="date-presets"></div>
+      </div>
+      <div class="field">
+        <div class="label">Days of the week</div>
+        <div class="group" id="days" role="group" aria-label="Days of the week"></div>
+        <div class="presets" id="day-presets"></div>
+      </div>
+      <div class="field">
+        <div class="label-row"><span class="label">Start time</span><span id="time-text"></span></div>
+        <div class="time">
+          <div class="track"></div><div class="fill"></div><div class="fill"></div>
+          <input type="range" id="t0" min="0" max="1440" step="15" aria-label="Earliest start time">
+          <input type="range" id="t1" min="0" max="1440" step="15" aria-label="Latest start time">
+        </div>
+        <div class="presets" id="time-presets"></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="message" id="message" role="status">Loading…</div>
+
+  <div id="results">
+    <div id="summary" hidden>
+      <h2 id="title"></h2>
+      <p class="caption" id="filters-text"></p>
+      <div class="metrics" id="metrics"></div>
+    </div>
+    <div class="two solo" id="layout">
+      <div>
+        <div id="map"></div>
+        <p class="caption" id="map-caption"></p>
+      </div>
+      <div id="charts" hidden>
+        <h3>Trips by start hour</h3>
+        <div class="chart" id="by-hour"></div>
+        <h3>Trips by day of the week</h3>
+        <div class="chart" id="by-day"></div>
+      </div>
+    </div>
+    <div id="list" hidden>
+      <h2 style="margin-top: 24px">Trips</h2>
+      <p class="caption" id="list-caption"></p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Date</th><th>Start time</th><th>Arrival station</th>
+          <th class="num">Duration (min)</th><th>Rider</th><th>Bike</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table></div>
+      <button class="btn" id="more" type="button"></button>
+    </div>
+  </div>
+  <p class="caption" style="margin-top: 24px">Trips that started outside a station (dockless
+    e-bike and scooter trips) aren't included.</p>
+</main>
+
+<div id="tooltip"></div>
+
+<script>
+// --------------------------------------------------
+// Settings
+// --------------------------------------------------
+
+const DATA_DIR = "json/";               // export_trip_explorer_json.py
+const STATION_PAGE_URL = "../station/?station=";
+const ROWS_STEP = 50;                   // trips added to the list at a time
+
+const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const DAY_PRESETS = [["Every day", [0, 1, 2, 3, 4, 5, 6]], ["Weekdays", [0, 1, 2, 3, 4]], ["Weekends", [5, 6]]];
+// [label, first minute, last minute (not included)]. The two rush hours
+// match RUSH_HOURS in build_app_tables.py.
+const TIME_PRESETS = [["All day", 0, 1440], ["Morning rush", 420, 540], ["Midday", 660, 840],
+                      ["Evening rush", 960, 1080], ["Overnight", 1320, 300]];
+const DATE_PRESETS = [["Last 30 days", 30], ["Last 90 days", 90], ["All dates", null]];
+const RIDEABLE_LABELS = { classic_bike: "Classic bike", electric_bike: "E-bike",
+                          electric_scooter: "Scooter", docked_bike: "Docked bike" };
+
+// --------------------------------------------------
+// Helpers
+// --------------------------------------------------
+
+const { BASEMAP, REGION_ORDER, REGION_LABELS, el, toDate, toISO, fmtDate } = Site;
+const $ = id => document.getElementById(id);
+const fmt = d3.format(",");
+const fmt1 = d3.format(",.1f");
+const plural = (n, unit) => `${fmt(n)} ${unit}${n === 1 ? "" : "s"}`;
+
+// Days are counted from 1970-01-01, a Thursday; weekdays run Mon = 0 to Sun = 6.
+const dayNumber = iso => toDate(iso).getTime() / 86400000;
+const dayISO = day => toISO(new Date(day * 86400000));
+const weekday = day => (day + 3) % 7;
+
+function fmtTime(minute) {     // 450 -> "7:30am"
+  const m = minute % 1440, h = Math.floor(m / 60);
+  return `${h % 12 || 12}:${String(m % 60).padStart(2, "0")}${h < 12 ? "am" : "pm"}`;
+}
+const timeParam = m => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+function parseTime(text) {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(text || "");
+  const m = match ? Number(match[1]) * 60 + Number(match[2]) : NaN;
+  return m >= 0 && m <= 1440 ? m : null;
+}
+
+const tooltip = $("tooltip");
+function showTip(event, lines) {
+  tooltip.replaceChildren(...lines.map((line, i) => {
+    const row = el("div", "", line);
+    if (!i) row.style.fontWeight = 700;
+    return row;
+  }));
+  tooltip.style.display = "block";
+  const box = tooltip.getBoundingClientRect();
+  tooltip.style.left = `${Math.min(event.clientX + 14, window.innerWidth - box.width - 4)}px`;
+  tooltip.style.top = `${Math.min(event.clientY + 14, window.innerHeight - box.height - 4)}px`;
+}
+const hideTip = () => { tooltip.style.display = "none"; };
+
+// --------------------------------------------------
+// State
+// --------------------------------------------------
+
+let index;                      // index.json
+const byId = new Map();         // station_id -> station
+const byKey = new Map();        // key in the trip files -> station
+
+const state = {
+  from: null,                   // departure station
+  toType: "any",                // "any", "station", "community" or "region"
+  to: null,                     // arrival station, community or region (by toType)
+  start: "", end: "",           // "YYYY-MM-DD", both included
+  days: new Set([0, 1, 2, 3, 4, 5, 6]),
+  t0: 0, t1: 1440,              // start time in minutes: t0 <= time < t1, or past midnight if t0 > t1
+};
+
+// The query is kept in the page's URL, so it can be linked to and shared:
+//   ?from=<station_id>
+//   &to=<station_id> | &to_neighborhood=Lincoln Park | &to_region=North
+//   &start=2026-11-01&end=2026-11-30&days=1,2,3,4,5 (1 = Mon)&time=07:00-09:00
+function readURL() {
+  const params = new URLSearchParams(window.location.search);
+  const problems = [];
+  const station = name => {
+    const id = params.get(name);
+    if (id && !byId.has(id)) problems.push(`No station with ID “${id}” in the last year of trips.`);
+    return byId.get(id) || null;
+  };
+  state.from = station("from");
+  const community = params.get("to_neighborhood"), region = params.get("to_region");
+  if (params.has("to")) { state.toType = "station"; state.to = station("to"); }
+  else if (community && index.stations.some(s => s.community === community)) { state.toType = "community"; state.to = community; }
+  else if (region && REGION_ORDER.includes(region)) { state.toType = "region"; state.to = region; }
+
+  const inWindow = (iso, fallback) => !/^\d{4}-\d{2}-\d{2}$/.test(iso || "") ? fallback
+    : iso < index.first_day ? index.first_day : iso > index.last_day ? index.last_day : iso;
+  state.start = inWindow(params.get("start"), index.first_day);
+  state.end = inWindow(params.get("end"), index.last_day);
+  if (state.start > state.end) [state.start, state.end] = [state.end, state.start];
+
+  const days = (params.get("days") || "").split(",").map(Number).filter(d => d >= 1 && d <= 7);
+  if (days.length) state.days = new Set(days.map(d => d - 1));
+  const [t0, t1] = (params.get("time") || "").split("-").map(parseTime);
+  if (t0 != null && t1 != null && t0 !== t1) { state.t0 = t0; state.t1 = t1; }
+  return problems;
+}
+
+function writeURL() {
+  const params = new URLSearchParams();
+  if (state.from) params.set("from", state.from.station_id);
+  if (state.to) {
+    if (state.toType === "station") params.set("to", state.to.station_id);
+    if (state.toType === "community") params.set("to_neighborhood", state.to);
+    if (state.toType === "region") params.set("to_region", state.to);
+  }
+  if (state.start !== index.first_day) params.set("start", state.start);
+  if (state.end !== index.last_day) params.set("end", state.end);
+  if (state.days.size < 7) params.set("days", [...state.days].sort().map(d => d + 1).join(","));
+  if (!allDay()) params.set("time", `${timeParam(state.t0)}-${timeParam(state.t1)}`);
+  const query = params.toString();
+  history.replaceState(null, "", query ? `?${query}` : window.location.pathname);
+}
+
+const allDay = () => state.t0 === 0 && state.t1 === 1440;
+
+// --------------------------------------------------
+// Trip files
+// --------------------------------------------------
+// One binary file per departure station; the columns are described in
+// export_trip_explorer_json.py.
+
+const tripCache = new Map();    // station_id -> Promise of columns
+
+function loadTrips(station) {
+  if (!station.departures) {
+    return Promise.resolve({ n: 0, started: [], arrival: [], duration: [], flags: [] });
+  }
+  if (!tripCache.has(station.station_id)) {
+    const promise = fetch(`${DATA_DIR}trips/${station.key}.bin`).then(async res => {
+      if (!res.ok) throw new Error(`Trip file: HTTP ${res.status}`);
+      const buffer = await res.arrayBuffer();
+      const n = new DataView(buffer).getUint32(0, true);
+      if (buffer.byteLength !== 4 + 11 * n) throw new Error("Trip file has an unexpected size");
+      return {
+        n,
+        started: new Uint32Array(buffer, 4, n),
+        arrival: new Uint32Array(buffer, 4 + 4 * n, n),
+        duration: new Uint16Array(buffer, 4 + 8 * n, n),
+        flags: new Uint8Array(buffer, 4 + 10 * n, n),
+      };
+    });
+    promise.catch(() => tripCache.delete(station.station_id));   // so it can be retried
+    tripCache.set(station.station_id, promise);
+  }
+  return tripCache.get(station.station_id);
+}
+
+// Keys of the arrival stations in the query; null = any (including no station).
+function arrivalKeys() {
+  if (state.toType === "any" || !state.to) return null;
+  if (state.toType === "station") return new Set([state.to.key]);
+  return new Set(index.stations.filter(s => s[state.toType] === state.to).map(s => s.key));
+}
+
+// Every filter uses the trip's start date and time.
+function runQuery(trips) {
+  const keys = arrivalKeys();
+  const first = dayNumber(state.start), last = dayNumber(state.end);
+  const { t0, t1 } = state, overnight = t0 > t1;
+  const dayOn = DAY_NAMES.map((_, d) => state.days.has(d));
+
+  const rows = [], durations = [];
+  const byHour = new Array(24).fill(0), byDay = new Array(7).fill(0), byArrival = new Map();
+  let members = 0;
+  const bikes = new Array(index.rideable_types.length).fill(0);
+  for (let i = 0; i < trips.n; i++) {
+    const day = Math.floor(trips.started[i] / 1440);
+    if (day < first) continue;
+    if (day > last) break;                     // trips are sorted by start time
+    const wd = weekday(day);
+    if (!dayOn[wd]) continue;
+    const minute = trips.started[i] % 1440;
+    if (overnight ? minute < t0 && minute >= t1 : minute < t0 || minute >= t1) continue;
+    const key = trips.arrival[i];
+    if (keys && !keys.has(key)) continue;
+    rows.push(i);
+    durations.push(trips.duration[i]);
+    byHour[Math.floor(minute / 60)] += 1;
+    byDay[wd] += 1;
+    byArrival.set(key, (byArrival.get(key) || 0) + 1);
+    members += trips.flags[i] & 1;
+    bikes[trips.flags[i] >> 1] += 1;
+  }
+  return { rows, byHour, byDay, byArrival, members, bikes, dayCounts: countDays(),
+           median: durations.length ? d3.median(durations) / 10 : null };
+}
+
+// Days behind the per-day averages, by weekday: days in the date range, on
+// the chosen weekdays, with loaded data, while the departure station (and
+// the arrival station, if one is picked) was in service. Days with no trips count.
+function countDays() {
+  let first = state.start, last = state.end;
+  const places = [state.from, state.toType === "station" ? state.to : null];
+  for (const s of places.filter(Boolean)) {
+    if (s.first_trip_day && s.first_trip_day > first) first = s.first_trip_day;
+    if (s.last_trip_day && s.last_trip_day < last) last = s.last_trip_day;
+  }
+  const missing = new Set(index.missing_days);
+  const counts = new Array(7).fill(0);
+  for (let day = dayNumber(first); day <= dayNumber(last); day++) {
+    if (state.days.has(weekday(day)) && !missing.has(dayISO(day))) counts[weekday(day)] += 1;
+  }
+  return counts;
+}
+
+// --------------------------------------------------
+// Map
+// --------------------------------------------------
+// No departure station yet: every station; click one to pick it.
+// After that: the arrival stations, sized by trips; click one to see only
+// the trips that ended there.
+
+let map, mapReady = false, lastResult = null, lastFit = "";
+
+function setupMap() {
+  map = new maplibregl.Map({
+    container: "map", style: BASEMAP, center: [-87.65, 41.88], zoom: 10,
+    attributionControl: { compact: true },
+  });
+  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+  map.scrollZoom.disable();
+  map.on("click", () => map.scrollZoom.enable());
+  const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 8 });
+  const empty = { type: "FeatureCollection", features: [] };
+
+  map.on("load", () => {
+    map.addSource("dots", { type: "geojson", data: empty });
+    map.addLayer({ id: "dots", type: "circle", source: "dots", paint: {
+      "circle-radius": ["get", "r"], "circle-color": "#267DA6", "circle-opacity": 0.7,
+      "circle-stroke-color": "#fff", "circle-stroke-width": 1,
+    } });
+    map.addSource("here", { type: "geojson", data: empty });
+    map.addLayer({ id: "here", type: "circle", source: "here", paint: {
+      "circle-radius": 7, "circle-color": "#D82129", "circle-stroke-color": "#fff", "circle-stroke-width": 2,
+    } });
+    for (const layer of ["dots", "here"]) {
+      map.on("mousemove", layer, e => {
+        map.getCanvas().style.cursor = layer === "dots" ? "pointer" : "";
+        const f = e.features[0];
+        popup.setLngLat(f.geometry.coordinates).setText(f.properties.label).addTo(map);
+      });
+      map.on("mouseleave", layer, () => { map.getCanvas().style.cursor = ""; popup.remove(); });
+    }
+    map.on("click", "dots", e => {
+      const station = byId.get(e.features[0].properties.station_id);
+      popup.remove();
+      if (!state.from) state.from = station;
+      else { state.toType = "station"; state.to = station; }
+      update();
+    });
+    mapReady = true;
+    drawMap();
+  });
+}
+
+const feature = (s, properties) => ({ type: "Feature",
+  geometry: { type: "Point", coordinates: [s.lon, s.lat] },
+  properties: { station_id: s.station_id, ...properties } });
+const collection = features => ({ type: "FeatureCollection", features });
+
+function drawMap() {
+  if (!mapReady) return;
+  const result = lastResult;
+  let dots, fitTo;
+  if (!state.from || !result) {
+    dots = index.stations.filter(s => s.lat != null && s.departures).map(s => feature(s, { label: s.name, r: 4 }));
+    $("map-caption").textContent = "Click a station to pick it as the departure station.";
+  } else {
+    // Dot area is proportional to trips, at the trip map's scale on the
+    // station page (3 px x square root of trips), or smaller if the biggest
+    // dot would pass 24 px.
+    const ends = [...result.byArrival].map(([key, trips]) => [byKey.get(key), trips])
+      .filter(([s]) => s && s.lat != null).sort((a, b) => b[1] - a[1]);
+    const scale = ends.length ? Math.min(3, 24 / Math.sqrt(ends[0][1])) : 3;
+    dots = ends.filter(([s]) => s !== state.from).map(([s, trips]) =>
+      feature(s, { label: `${s.name}: ${plural(trips, "trip")}`, r: Math.max(2, scale * Math.sqrt(trips)) }));
+    // A picked arrival station shows even with no trips.
+    if (!dots.length && state.toType === "station" && state.to && state.to !== state.from && state.to.lat != null) {
+      dots = [feature(state.to, { label: `${state.to.name}: 0 trips`, r: 4 })];
+    }
+    const noStation = result.byArrival.get(0) || 0;
+    const round = result.byArrival.get(state.from.key) || 0;
+    $("map-caption").textContent = (state.toType === "station" && state.to
+      ? "Red is the departure station; blue is the arrival station."
+      : "Red is the departure station. Blue dots are arrival stations; bigger dots mean more trips. Click one to see only those trips.") +
+      (round ? ` ${plural(round, "round trip")} back to ${state.from.name}.` : "") +
+      (noStation ? ` ${plural(noStation, "trip")} ended outside a station and ${noStation === 1 ? "isn't" : "aren't"} on the map.` : "");
+  }
+  const here = state.from && state.from.lat != null ? [feature(state.from, { label: state.from.name })] : [];
+  map.getSource("dots").setData(collection(dots));
+  map.getSource("here").setData(collection(here));
+
+  // Zoom to the dots when the stations change, not on every filter change.
+  const fit = JSON.stringify([state.from && state.from.station_id, state.toType,
+                              state.toType === "station" && state.to ? state.to.station_id : state.to]);
+  fitTo = dots.concat(here).map(f => f.geometry.coordinates);
+  if (fit !== lastFit && fitTo.length) {
+    lastFit = fit;
+    const lons = fitTo.map(p => p[0]), lats = fitTo.map(p => p[1]);
+    map.resize();
+    map.fitBounds([[d3.min(lons), d3.min(lats)], [d3.max(lons), d3.max(lats)]],
+                  { padding: 45, maxZoom: 15, animate: false });
+  }
+}
+
+// --------------------------------------------------
+// Charts
+// --------------------------------------------------
+
+// Bars of trip counts. bars: [{label, count, tip: [lines]}, ...]
+function barChart(box, bars, { tickEvery = 1, name }) {
+  const width = box.clientWidth || 500, height = 200;
+  const margin = { top: 8, right: 4, bottom: 22, left: 44 };
+  const x = d3.scaleBand().domain(d3.range(bars.length)).range([margin.left, width - margin.right]).paddingInner(0.2);
+  const y = d3.scaleLinear().domain([0, d3.max(bars, b => b.count) || 1]).nice(4).range([height - margin.bottom, margin.top]);
+  const ticks = y.ticks(4).filter(Number.isInteger);
+
+  box.replaceChildren();
+  const svg = d3.select(box).append("svg").attr("viewBox", `0 0 ${width} ${height}`)
+    .attr("role", "img").attr("aria-label", `${name}: ${bars.map(b => `${b.label} ${b.count}`).join(", ")}`);
+  svg.append("g").attr("class", "grid").attr("transform", `translate(${margin.left},0)`)
+    .call(d3.axisLeft(y).tickValues(ticks).tickSize(-(width - margin.left - margin.right)).tickFormat(""))
+    .call(g => g.select(".domain").remove());
+  svg.append("g").attr("transform", `translate(${margin.left},0)`)
+    .call(d3.axisLeft(y).tickValues(ticks).tickFormat(fmt).tickSize(0).tickPadding(8)).call(g => g.select(".domain").remove());
+  svg.append("g").attr("transform", `translate(0,${height - margin.bottom})`)
+    .call(d3.axisBottom(x).tickValues(d3.range(0, bars.length, tickEvery)).tickFormat(i => bars[i].label).tickSize(0).tickPadding(7));
+
+  const slot = svg.append("g").selectAll("g").data(bars).join("g").attr("class", "slot");
+  slot.append("rect").attr("class", "bar").attr("x", (_, i) => x(i)).attr("width", x.bandwidth())
+    .attr("y", b => y(b.count)).attr("height", b => y(0) - y(b.count));
+  // The whole column takes the hover, so short bars are easy to hit.
+  slot.append("rect").attr("x", (_, i) => x(i) - x.step() * 0.1).attr("width", x.step())
+    .attr("y", margin.top).attr("height", height - margin.top - margin.bottom).attr("fill", "transparent")
+    .on("mousemove", (event, b) => showTip(event, b.tip)).on("mouseleave", hideTip);
+}
+
+function drawCharts() {
+  const { byHour, byDay, dayCounts } = lastResult;
+  const days = d3.sum(dayCounts);
+  const perDay = (count, n, unit) => (n ? [`${d3.format(",.2~f")(count / n)} per ${unit} on average`] : []);
+  const hour = h => `${h % 12 || 12}${h % 24 < 12 ? "am" : "pm"}`;
+  barChart($("by-hour"), byHour.map((count, h) => ({
+    label: hour(h), count, tip: [plural(count, "trip"), `Started ${hour(h)}–${hour(h + 1)}`, ...perDay(count, days, "day")],
+  })), { tickEvery: 3, name: "Trips by start hour" });
+  barChart($("by-day"), byDay.map((count, d) => ({
+    label: DAY_NAMES[d], count, tip: [plural(count, "trip"), DAY_NAMES[d], ...perDay(count, dayCounts[d], DAY_NAMES[d])],
+  })), { name: "Trips by day of the week" });
+}
+
+// --------------------------------------------------
+// Headline numbers and trip list
+// --------------------------------------------------
+
+function stationLink(s) {
+  const a = el("a", "", s.name);
+  a.href = STATION_PAGE_URL + encodeURIComponent(s.station_id);
+  return a;
+}
+
+function drawSummary() {
+  const { rows, dayCounts, members, bikes, median } = lastResult;
+  const title = $("title");
+  title.replaceChildren(stationLink(state.from), " → ");
+  if (!state.to || state.toType === "any") title.append("anywhere");
+  else if (state.toType === "station") title.append(stationLink(state.to));
+  else title.append(state.toType === "region" ? REGION_LABELS[state.to] : state.to);
+
+  const dayPreset = DAY_PRESETS.find(p => sameDays(p[1]));
+  const daysText = dayPreset ? dayPreset[0].toLowerCase() : [...state.days].sort().map(d => DAY_NAMES[d]).join(", ");
+  $("filters-text").textContent = `${fmtDate(state.start)} – ${fmtDate(state.end)} · ${daysText} · ${timeText()}`;
+
+  const n = rows.length, days = d3.sum(dayCounts);
+  const ebike = index.rideable_types.indexOf("electric_bike");
+  const share = count => (n ? `${Math.round(100 * count / n)}%` : "—");
+  const perDay = days ? n / days : null;
+  const values = [
+    ["Trips", fmt(n)],
+    ["Trips per day", perDay == null ? "—" : perDay && perDay < 0.1 ? (perDay < 0.01 ? "<0.01" : perDay.toFixed(2)) : fmt1(perDay)],
+    ["Median trip (min)", median == null ? "—" : fmt1(median)],
+    ["Member %", share(members)],
+    ["E-bike %", share(ebike < 0 ? 0 : bikes[ebike])],
+  ];
+  $("metrics").replaceChildren(...values.map(([name, value]) => {
+    const box = el("div", "metric");
+    box.append(el("div", "name", name), el("div", "value", value));
+    return box;
+  }));
+  $("metrics").children[1].title = `Average over ${plural(days, "day")}, including days with no trips`;
+}
+
+let shownRows = 0;
+function drawRows(more) {
+  const { rows, trips } = lastResult;
+  if (!more) { shownRows = 0; $("rows").replaceChildren(); }
+  const until = Math.min(shownRows + ROWS_STEP, rows.length);
+  for (; shownRows < until; shownRows++) {
+    const i = rows[rows.length - 1 - shownRows];       // newest first
+    const day = Math.floor(trips.started[i] / 1440);
+    const arrival = byKey.get(trips.arrival[i]);
+    const station = el("td", "station");
+    if (arrival) station.append(stationLink(arrival));
+    else station.textContent = trips.arrival[i] ? "Unknown station" : "No station (left outside a dock)";
+    const type = index.rideable_types[trips.flags[i] >> 1];
+    const tr = el("tr");
+    tr.append(el("td", "", `${DAY_NAMES[weekday(day)]} ${fmtDate(dayISO(day))}`),
+              el("td", "", fmtTime(trips.started[i] % 1440)), station,
+              el("td", "num", fmt1(trips.duration[i] / 10)),
+              el("td", "", trips.flags[i] & 1 ? "Member" : "Casual"),
+              el("td", "", RIDEABLE_LABELS[type] || type));
+    $("rows").append(tr);
+  }
+  $("list-caption").textContent = `Showing ${fmt(shownRows)} of ${plural(rows.length, "trip")}, newest first.`;
+  $("more").hidden = shownRows >= rows.length;
+  $("more").textContent = `Show ${Math.min(ROWS_STEP, rows.length - shownRows)} more`;
+}
+
+// --------------------------------------------------
+// Filter controls
+// --------------------------------------------------
+
+const sameDays = days => days.length === state.days.size && days.every(d => state.days.has(d));
+const timeText = () => (allDay() ? "all day"
+  : `${fmtTime(state.t0)} – ${fmtTime(state.t1)}${state.t0 > state.t1 ? " (past midnight)" : ""}`);
+
+function button(parent, label, onClick) {
+  const b = el("button", "btn", label);
+  b.type = "button";
+  b.addEventListener("click", onClick);
+  parent.append(b);
+  return b;
+}
+
+// [button, function that says if it's the current choice]
+const toggles = [];
+const datePresetStart = days => {
+  if (!days) return index.first_day;
+  const iso = dayISO(dayNumber(index.last_day) - days + 1);
+  return iso < index.first_day ? index.first_day : iso;
+};
+
+function setupStationInput(input, list, get, set) {
+  Site.setupStationSearch({ input, list, stations: index.stations,
+    onPick: s => { set(byId.get(s.station_id)); input.blur(); update(); } });
+  input.addEventListener("focus", () => input.select());
+  // Leaving the box empty clears the station; half-typed text goes back to
+  // the picked station's name.
+  input.addEventListener("blur", () => {
+    if (!input.value.trim() && get()) { set(null); update(); }
+    else input.value = get() ? get().name : "";
+  });
+}
+
+function setupControls() {
+  setupStationInput($("from"), $("from-list"), () => state.from, s => { state.from = s; });
+  setupStationInput($("to"), $("to-list"), () => (state.toType === "station" ? state.to : null), s => { state.to = s; });
+
+  const communities = [...new Set(index.stations.map(s => s.community).filter(Boolean))].sort(d3.ascending);
+  const fill = (select, prompt, options) => {
+    select.append(new Option(prompt, ""), ...options.map(([value, label]) => new Option(label, value)));
+    select.addEventListener("change", () => { state.to = select.value || null; update(); });
+  };
+  fill($("to-community"), "Choose a neighborhood", communities.map(c => [c, c]));
+  fill($("to-region"), "Choose a Region", REGION_ORDER.map(r => [r, REGION_LABELS[r]]));
+
+  for (const b of $("to-type").children) {
+    b.addEventListener("click", () => {
+      if (state.toType === b.dataset.type) return;
+      state.toType = b.dataset.type;
+      state.to = null;
+      update();
+      if (state.toType === "station") $("to").focus();
+    });
+    toggles.push([b, () => state.toType === b.dataset.type]);
+  }
+  $("swap").addEventListener("click", () => {
+    [state.from, state.to] = [state.to, state.from];
+    update();
+  });
+
+  // Dates. Picking a first date after the last one moves both.
+  for (const id of ["start", "end"]) {
+    $(id).min = index.first_day;
+    $(id).max = index.last_day;
+    $(id).addEventListener("change", () => {
+      const iso = $(id).value;
+      if (!iso || iso < index.first_day || iso > index.last_day) { syncControls(); return; }
+      state[id] = iso;
+      if (state.start > state.end) state[id === "start" ? "end" : "start"] = iso;
+      update();
+    });
+  }
+  for (const [label, days] of DATE_PRESETS) {
+    const b = button($("date-presets"), label, () => {
+      state.start = datePresetStart(days); state.end = index.last_day; update();
+    });
+    toggles.push([b, () => state.end === index.last_day && state.start === datePresetStart(days)]);
+  }
+
+  DAY_NAMES.forEach((name, d) => {
+    const b = button($("days"), name, () => {
+      if (!state.days.has(d)) state.days.add(d);
+      else if (state.days.size > 1) state.days.delete(d);      // keep at least one day
+      update();
+    });
+    toggles.push([b, () => state.days.has(d)]);
+  });
+  for (const [label, days] of DAY_PRESETS) {
+    const b = button($("day-presets"), label, () => { state.days = new Set(days); update(); });
+    toggles.push([b, () => sameDays(days)]);
+  }
+
+  for (const id of ["t0", "t1"]) {
+    $(id).addEventListener("input", () => {
+      let value = Number($(id).value);
+      // The range can't be empty, and only the last handle reaches midnight at the right end.
+      if (id === "t0") { value = Math.min(value, 1425); if (value === state.t1) value += value ? -15 : 15; }
+      else { value = Math.max(value, 15); if (value === state.t0) value += value < 1440 ? 15 : -15; }
+      state[id] = value;
+      update();
+    });
+  }
+  for (const [label, t0, t1] of TIME_PRESETS) {
+    const b = button($("time-presets"), label, () => { state.t0 = t0; state.t1 = t1; update(); });
+    b.title = t0 === 0 && t1 === 1440 ? "" : `${fmtTime(t0)} – ${fmtTime(t1)}`;
+    toggles.push([b, () => state.t0 === t0 && state.t1 === t1]);
+  }
+  $("more").addEventListener("click", () => drawRows(true));
+}
+
+// Make every control show the current state.
+function syncControls() {
+  if (document.activeElement !== $("from")) $("from").value = state.from ? state.from.name : "";
+  for (const [type, id] of [["any", "to-any"], ["station", "to-station"], ["community", "to-community"], ["region", "to-region"]]) {
+    $(id).hidden = state.toType !== type;
+  }
+  if (document.activeElement !== $("to")) $("to").value = state.toType === "station" && state.to ? state.to.name : "";
+  $("to-community").value = state.toType === "community" && state.to ? state.to : "";
+  $("to-region").value = state.toType === "region" && state.to ? state.to : "";
+  $("swap").disabled = !(state.from && state.toType === "station" && state.to);
+  $("start").value = state.start;
+  $("end").value = state.end;
+
+  const { t0, t1 } = state;
+  $("t0").value = t0;
+  $("t1").value = t1;
+  $("t0").setAttribute("aria-valuetext", fmtTime(t0));
+  $("t1").setAttribute("aria-valuetext", fmtTime(t1));
+  $("time-text").textContent = timeText();
+  const bars = t0 <= t1 ? [[t0, t1], [0, 0]] : [[0, t1], [t0, 1440]];
+  document.querySelectorAll(".time .fill").forEach((fill, i) => {
+    fill.style.left = `${bars[i][0] / 14.4}%`;
+    fill.style.width = `${(bars[i][1] - bars[i][0]) / 14.4}%`;
+  });
+  for (const [b, isOn] of toggles) {
+    b.classList.toggle("on", isOn());
+    b.setAttribute("aria-pressed", isOn());
+  }
+}
+
+// --------------------------------------------------
+// Update: run the query and redraw everything
+// --------------------------------------------------
+
+let updateNumber = 0, urlTimer;
+
+function showMessage(text) { $("message").hidden = !text; $("message").textContent = text || ""; }
+
+async function update(note) {
+  const number = ++updateNumber;
+  hideTip();
+  syncControls();
+  clearTimeout(urlTimer);                       // dragging the slider updates many times a second
+  urlTimer = setTimeout(writeURL, 200);
+
+  let result = null;
+  if (state.from) {
+    $("results").classList.add("loading");
+    try {
+      const trips = await loadTrips(state.from);
+      if (number !== updateNumber) return;      // a newer update is on its way
+      result = { ...runQuery(trips), trips };
+    } catch (err) {
+      if (number !== updateNumber) return;
+      console.error(err);
+      note = "Couldn't load this station's trips. Check your connection, then change a filter to try again.";
+    }
+    $("results").classList.remove("loading");
+  } else {
+    $("results").classList.remove("loading");
+    note = note || "Pick a departure station to see its trips.";
+  }
+  lastResult = result;
+
+  const any = Boolean(result && result.rows.length);
+  if (result && !any) note = "No trips match these filters.";
+  else if (any && !state.to && state.toType !== "any") {
+    note = note || `Showing trips to anywhere. Pick an arrival ${{ station: "station", community: "neighborhood", region: "Region" }[state.toType]} to narrow them.`;
+  }
+  showMessage(note);
+  $("summary").hidden = !result;
+  $("charts").hidden = !any;
+  $("list").hidden = !any;
+  $("layout").classList.toggle("solo", !any);
+  document.title = state.from ? `${state.from.name} – Trip Explorer` : "Trip Explorer – Divvy Savant";
+  if (result) drawSummary();
+  if (any) { drawCharts(); drawRows(false); }
+  if (mapReady) map.resize();
+  drawMap();
+}
+
+async function main() {
+  const res = await fetch(`${DATA_DIR}index.json`);
+  if (!res.ok) throw new Error(`index.json: HTTP ${res.status}`);
+  index = await res.json();
+  for (const s of index.stations) { byId.set(s.station_id, s); byKey.set(s.key, s); }
+  const problems = readURL();
+  setupControls();
+  setupMap();
+  update(problems.join(" "));
+
+  let timer;
+  window.addEventListener("resize", () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => { if (lastResult && lastResult.rows.length) drawCharts(); }, 200);
+  });
+}
+
+main().catch(err => {
+  console.error(err);
+  showMessage("Couldn't load the trip data. If you opened this file directly, run a local web " +
+              "server (python -m http.server) in the web folder instead.");
+});
+</script>
+</body>
+</html>

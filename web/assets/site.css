@@ -1,9 +1,10 @@
 /*
- * Shared styles for the JavaScript pages: web/index.html (homepage) and
- * web/station/index.html (Station Savant). Each page loads this first, then
- * adds its own <style> block for its layout.
- * (The Station Map page, web/station_map/, is a full-screen map with its own
- * styles and doesn't use this file.)
+ * Shared styles for every page of the site: web/index.html (homepage),
+ * web/station_map/ (Station Map), web/station/ (Station Savant),
+ * web/trip_explorer/ (Trip Explorer) and web/wrapped/ (Divvy Wrapped).
+ * Each page loads this first, then adds its own <style> block for its
+ * layout. (The Station Map page is a full-screen map with its own styles
+ * after this file; it uses this file for the top bar and footer.)
  */
 
 :root {
@@ -27,16 +28,31 @@ body {
 a { color: var(--blue); }
 
 /* --------------------------------------------------
-   Top bar pieces: logo and page links. Each page lays out .topbar and sizes
-   .brand img itself.
+   Site top bar (addTopbar() in site.js): logo, page links, station search.
+   The same on every page; pages don't style it themselves.
    -------------------------------------------------- */
 
-.brand { display: inline-block; line-height: 0; }
-.brand-text { font-size: 2rem; font-weight: 700; color: var(--blue); line-height: 1.2; }
-.nav { display: flex; gap: 20px; font-size: 1.1rem; font-weight: 700; }
-.nav a { color: var(--ink); text-decoration: none; padding-bottom: 2px; }
-.nav a:hover { color: var(--blue); }
-.nav a.on { color: var(--blue); border-bottom: 3px solid var(--blue); }
+.site-topbar {
+  display: grid; grid-template-columns: auto 1fr minmax(220px, 300px);
+  align-items: center; gap: 24px;
+  max-width: 1280px; margin: 0 auto; padding: 20px 24px 12px;
+  min-height: 92px;   /* room for the bar before site.js fills it in */
+  font-family: "Roboto Condensed", "Arial Narrow", sans-serif; color: var(--ink);
+}
+.site-topbar.no-search { grid-template-columns: auto 1fr; }
+.site-topbar .brand { display: inline-block; line-height: 0; }
+.site-topbar .brand img { display: block; width: 260px; max-width: 60vw; }
+.site-topbar .brand img[hidden], .site-topbar .brand-text[hidden] { display: none; }
+.site-topbar .brand-text { font-size: 1.8rem; font-weight: 700; color: var(--blue); line-height: 1.2; }
+.site-topbar .nav { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px 20px; font-size: 1.1rem; font-weight: 700; }
+.site-topbar .nav a { color: var(--ink); text-decoration: none; padding-bottom: 2px; white-space: nowrap; }
+.site-topbar .nav a:hover { color: var(--blue); }
+.site-topbar .nav a.on { color: var(--blue); border-bottom: 3px solid var(--blue); }
+
+@media (max-width: 900px) {
+  .site-topbar, .site-topbar.no-search { grid-template-columns: 1fr; gap: 12px; padding: 16px 16px 8px; }
+  .site-topbar .nav { justify-content: flex-start; }
+}
 
 /* --------------------------------------------------
    Station search box (Site.setupStationSearch() in site.js).
@@ -59,7 +75,7 @@ a { color: var(--blue); }
 }
 .ss-list {
   position: absolute; z-index: 20; top: calc(100% + 6px); right: 0;
-  width: max(100%, 380px); max-height: 360px; overflow-y: auto;
+  width: max(100%, 380px); max-width: calc(100vw - 32px); max-height: 360px; overflow-y: auto;
   margin: 0; padding: 4px; list-style: none; background: #fff;
   border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
 }
@@ -70,6 +86,9 @@ a { color: var(--blue); }
 .ss-list li.active { background: var(--soft); }
 .ss-list li.empty { color: var(--muted); cursor: default; }
 .ss-list li .retired { color: var(--muted); }
+@media (max-width: 900px) {
+  .site-topbar .ss-list { left: 0; right: auto; }
+}
 
 .ss-large .ss-box { padding: 10px 16px; }
 .ss-large .ss-box input { font-size: 1.05rem; }
@@ -77,3 +96,9 @@ a { color: var(--blue); }
 .ss-large .ss-list li { padding: 7px 10px; }
 
 footer { color: var(--muted); font-size: 0.8rem; }
+
+/* Site footer, added to every page by site.js. */
+.site-footer {
+  margin: 40px 0 0; padding: 20px 24px 28px; border-top: 1px solid var(--line);
+  text-align: center; line-height: 1.5;
+}

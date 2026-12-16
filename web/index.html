@@ -12,19 +12,12 @@
 <!-- MapLibre draws the station map. -->
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-<!-- Shared colors, fonts, top bar, search box and helpers (web/assets/). -->
+<!-- Shared colors, fonts, top bar, footer, search box and helpers (web/assets/). -->
 <link rel="stylesheet" href="assets/site.css">
 <script src="assets/site.js"></script>
 
 <style>
   .wrap { max-width: 1280px; margin: 0 auto; padding: 0 24px; }
-
-  /* Top bar: logo left, page links right. */
-  .topbar {
-    display: flex; align-items: center; justify-content: space-between;
-    gap: 16px; padding-top: 24px; padding-bottom: 8px;
-  }
-  .brand img { width: 320px; max-width: 70vw; }
 
   h1 { text-align: center; font-size: 3rem; line-height: 1.2; margin: 32px 0 20px; }
   h2 { text-align: center; font-size: 1.6rem; margin: 0 0 8px; }
@@ -70,30 +63,18 @@
   .lb-sub { font-size: 0.75rem; font-weight: 400; }
   .lb-empty { padding: 10px 14px; color: var(--muted); }
 
-  footer { padding: 32px 0 40px; }
 
   @media (max-width: 800px) {
     h1 { font-size: 2.2rem; }
     .search-grid { grid-template-columns: 1fr; gap: 28px; }
-    .topbar { flex-direction: column; align-items: flex-start; }
   }
 </style>
 </head>
 <body>
 
-<header class="wrap topbar">
-  <a class="brand" href="./" title="Go to the homepage">
-    <!-- Copy app\assets\divvy_savant_logo_underconst.png to web\assets\.
-         If it's missing, the name shows as text instead. -->
-    <img src="assets/divvy_savant_logo_underconst.png" alt="Divvy Savant"
-         onerror="this.hidden = true; this.nextElementSibling.hidden = false;">
-    <span class="brand-text" hidden>Divvy Savant</span>
-  </a>
-  <nav class="nav">
-    <a class="on" href="./">Home</a>
-    <a href="station_map/">Station Map</a>
-  </nav>
-</header>
+<!-- Site top bar, filled in by assets/site.js. No station search here:
+     the page's first section is one. -->
+<header id="site-topbar" data-page="home" data-search="off"></header>
 
 <main class="wrap">
   <h1>Search for a Divvy Station</h1>
@@ -127,9 +108,6 @@
   <p class="caption" id="trends-caption"></p>
 </main>
 
-<footer class="wrap">
-  Trip data: Divvy (Lyft Bikes and Scooters). Docked trips only.
-</footer>
 
 <script>
 // --------------------------------------------------
@@ -252,7 +230,8 @@ function renderTrends(t) {
     `their first trip. Only stations with at least ${t.min_history_days} days of ` +
     `history and ${t.min_base_per_day} arrivals + departures per day on average are ` +
     `ranked. Regions are from the Chicago Department of Public Health's 2010 map ` +
-    `of city regions; stations outside Chicago (e.g. Evanston) aren't in a region.`;
+    `of city regions; stations outside Chicago (e.g. Evanston) aren't in a region. ` +
+    `Docked trips only.`;
 }
 
 // --------------------------------------------------

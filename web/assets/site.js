@@ -1,6 +1,9 @@
 /*
- * Shared code for the JavaScript pages: web/index.html (homepage) and
- * web/station/index.html (Station Savant). Load it with a <script> tag before
+ * Shared code for every page of the site: web/index.html (homepage),
+ * web/station_map/ (Station Map), web/station/ (Station Savant),
+ * web/trip_explorer/ (Trip Explorer) and web/wrapped/ (Divvy Wrapped).
+ * Every page that loads it gets the site top bar and the site footer.
+ * Load it with a <script> tag before
  * the page's own script; everything is on the global object `Site`, e.g.
  * Site.fmtDate("2026-11-30") or const { el, fmtDate } = Site;
  */
@@ -8,6 +11,11 @@
 const Site = (() => {
   // CARTO Positron base map (no API key needed).
   const BASEMAP = "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json";
+
+  // The site's root (the web folder), worked out from this file's own
+  // address (.../web/assets/site.js -> .../web/), so links in the top bar
+  // work from pages at any depth.
+  const ROOT = new URL("../", document.currentScript.src).href;
 
   // Card order (north to south) and display names for the `region` values
   // in `community_areas`. Same as REGION_ORDER / REGION_LABELS in
@@ -117,6 +125,108 @@ const Site = (() => {
     });
   }
 
-  return { BASEMAP, REGION_ORDER, REGION_LABELS, el, MONTHS, toDate, toISO, fmtDate,
+  // --------------------------------------------------
+  // Site top bar
+  // --------------------------------------------------
+  // Each page has an empty placeholder at the top of its <body>:
+  //   <header id="site-topbar" data-page="wrapped"></header>
+  // and this fills it in, so the logo, page links and station search are
+  // only here. data-page is the current page (its PAGES key, or "station"
+  // for a Station Savant page, which isn't a link); data-search="off" leaves
+  // out the station search (the homepage, whose page is a station search).
+  // Styles: .site-topbar in site.css.
+
+  // [key, link text, path from ROOT]
+  const PAGES = [
+    ["home", "Home", ""],
+    ["station_map", "Station Map", "station_map/"],
+    ["trip_explorer", "Trip Explorer", "trip_explorer/"],
+    ["wrapped", "Divvy Wrapped", "wrapped/"],
+  ];
+  const LOGO = "assets/divvy_savant_logo_underconst.png";
+  const STATIONS_URL = "station_map/json/stations.json";   // export_station_map_json.py
+  const STATION_PAGE_URL = "station/?station=";
+
+  function addTopbar() {
+    const bar = document.getElementById("site-topbar");
+    if (!bar) return;
+    bar.classList.add("site-topbar");
+
+    // Logo (falls back to the name as text if the image is missing).
+    const brand = el("a", "brand");
+    brand.href = ROOT;
+    brand.title = "Go to the homepage";
+    const img = el("img");
+    img.src = ROOT + LOGO;
+    img.alt = "Divvy Savant";
+    const text = el("span", "brand-text", "Divvy Savant");
+    text.hidden = true;
+    img.addEventListener("error", () => { img.hidden = true; text.hidden = false; });
+    brand.append(img, text);
+
+    const nav = el("nav", "nav");
+    nav.setAttribute("aria-label", "Site");
+    for (const [key, label, path] of PAGES) {
+      const a = el("a", key === bar.dataset.page ? "on" : "", label);
+      a.href = ROOT + path;
+      if (key === bar.dataset.page) a.setAttribute("aria-current", "page");
+      nav.append(a);
+    }
+    bar.replaceChildren(brand, nav);
+
+    if (bar.dataset.search === "off") { bar.classList.add("no-search"); return; }
+    const wrap = el("div", "ss-wrap");
+    const box = el("div", "ss-box");
+    box.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+      '<circle cx="10.5" cy="10.5" r="6.5"></circle><line x1="15.5" y1="15.5" x2="21" y2="21"></line></svg>';
+    const input = el("input");
+    Object.assign(input, { id: "site-search", type: "text", placeholder: "Search stations",
+                           autocomplete: "off", spellcheck: false });
+    for (const [k, v] of [["aria-label", "Search stations"], ["role", "combobox"],
+                          ["aria-expanded", "false"], ["aria-controls", "site-search-list"]]) {
+      input.setAttribute(k, v);
+    }
+    const list = el("ul", "ss-list");
+    Object.assign(list, { id: "site-search-list", hidden: true });
+    list.setAttribute("role", "listbox");
+    box.append(input);
+    wrap.append(box, list);
+    bar.append(wrap);
+
+    fetch(ROOT + STATIONS_URL).then(r => r.json()).then(data => {
+      setupStationSearch({
+        input, list, stations: data.stations,
+        onPick: s => { window.location.href = ROOT + STATION_PAGE_URL + encodeURIComponent(s.station_id); },
+      });
+    }).catch(err => console.warn("Station search: couldn't load the station list.", err));
+  }
+
+  // --------------------------------------------------
+  // Site footer
+  // --------------------------------------------------
+  // Added to the end of every page that loads this file, so the text is
+  // only here. Styles: .site-footer in site.css.
+
+  function addFooter() {
+    const link = (text, url) => {
+      const a = el("a", "", text);
+      a.href = url;
+      a.target = "_blank";
+      a.rel = "noopener";
+      return a;
+    };
+    const footer = el("footer", "site-footer");
+    footer.append(
+      "This site is not endorsed by Divvy, Lyft, or the City of Chicago. Trip data from ",
+      link("Divvy", "https://divvybikes.com/system-data"),
+      " and the City of Chicago. Made by ",
+      link("David Barry", "https://github.com/davidkbarry"),
+      ".");
+    document.body.append(footer);
+  }
+
+  document.addEventListener("DOMContentLoaded", () => { addTopbar(); addFooter(); });
+
+  return { BASEMAP, ROOT, REGION_ORDER, REGION_LABELS, el, MONTHS, toDate, toISO, fmtDate,
            setupStationSearch };
 })();

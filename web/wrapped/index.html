@@ -1,0 +1,850 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Divvy Wrapped – Divvy Savant</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto+Condensed:wght@400;700&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<!-- Shared colors, fonts, top bar, footer and helpers (web/assets/). -->
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/site.js"></script>
+<!-- Reads the email files and parses Divvy receipts (this folder). -->
+<script src="receipts.js"></script>
+
+<style>
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 0 24px; }
+
+  h1 { text-align: center; font-size: 3rem; line-height: 1.1; margin: 28px 0 8px; }
+  h2 { font-size: 1.5rem; margin: 0 0 10px; }
+  .lead { text-align: center; color: var(--muted); font-size: 1.1rem; margin: 0 0 24px; }
+  .muted { color: var(--muted); }
+  .small { font-size: 0.85rem; }
+
+  /* Upload area */
+  .drop {
+    max-width: 720px; margin: 0 auto; padding: 32px 24px; text-align: center;
+    border: 2px dashed var(--blue); background: var(--soft); cursor: pointer;
+  }
+  .drop.over { background: #e3f0f6; }
+  .drop strong { display: block; font-size: 1.3rem; margin-bottom: 6px; }
+  .drop button, .btn {
+    font: inherit; font-weight: 700; color: #fff; background: var(--blue);
+    border: 0; padding: 9px 18px; cursor: pointer; margin-top: 12px;
+  }
+  .btn.ghost { color: var(--blue); background: #fff; border: 1px solid var(--blue); }
+  .privacy { text-align: center; color: var(--muted); font-size: 0.9rem; margin: 12px 0 0; }
+  #status { text-align: center; margin: 12px 0 0; min-height: 1.2em; }
+  #status.warn { color: var(--red); }
+
+  details.help { max-width: 720px; margin: 18px auto 0; border: 1px solid var(--line); padding: 10px 16px; }
+  details.help summary { cursor: pointer; font-weight: 700; }
+  details.help h3 { font-size: 1rem; margin: 14px 0 4px; }
+  details.help ol { margin: 4px 0; padding-left: 20px; line-height: 1.5; }
+
+  /* Results */
+  #results { display: none; margin-top: 36px; }
+  .years { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-bottom: 24px; }
+  .years button {
+    font: inherit; font-weight: 700; padding: 6px 16px; cursor: pointer;
+    background: #fff; color: var(--ink); border: 1px solid var(--line);
+  }
+  .years button.on { background: var(--blue); color: #fff; border-color: var(--blue); }
+
+  .cards { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+  .card { border: 1px solid var(--blue); padding: 14px 16px; }
+  .card .label { color: var(--muted); font-size: 0.9rem; }
+  .card .value { font-size: 2.1rem; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
+  .card .note { color: var(--muted); font-size: 0.8rem; }
+
+  .section { margin-top: 36px; }
+  .map-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 24px; align-items: start; }
+  #map { height: 560px; border: 1px solid var(--line); }
+  .ride-detail { border: 1px solid var(--line); padding: 12px 16px; min-height: 120px; }
+  .ride-detail .route-name { font-weight: 700; font-size: 1.05rem; }
+  .ride-detail dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 10px 0 0; font-size: 0.92rem; }
+  .ride-detail dt { color: var(--muted); }
+  .ride-detail dd { margin: 0; }
+
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
+  .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; }
+
+  .rank { list-style: none; margin: 0; padding: 0; }
+  .rank li {
+    display: grid; grid-template-columns: 24px 1fr auto; gap: 10px; align-items: baseline;
+    padding: 7px 0; border-bottom: 1px solid var(--line);
+  }
+  .rank .n { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .rank .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rank .sub { display: block; color: var(--muted); font-size: 0.8rem; }
+  .rank .count { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .rank .empty { display: block; color: var(--muted); }
+  .rank.plain li { grid-template-columns: 1fr auto; }
+  .rank.plain .n { display: none; }
+
+  .records { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+  .record { background: var(--soft); padding: 12px 14px; cursor: pointer; }
+  .record:hover { outline: 1px solid var(--blue); }
+  .record .label { color: var(--muted); font-size: 0.85rem; }
+  .record .value { font-size: 1.4rem; font-weight: 700; }
+  .record .sub { font-size: 0.85rem; }
+
+  /* Bar charts */
+  .bars { display: flex; align-items: flex-end; gap: 3px; height: 140px; border-bottom: 1px solid var(--line); }
+  .bars .bar { flex: 1; background: var(--blue); min-height: 0; position: relative; }
+  .bars .bar.zero { background: transparent; }
+  .bars .bar:hover { background: var(--red); }
+  .bar-labels { display: flex; gap: 3px; font-size: 0.72rem; color: var(--muted); margin-top: 3px; }
+  .bar-labels span { flex: 1; text-align: center; overflow: hidden; }
+  .chart-note { font-size: 0.8rem; color: var(--muted); margin-top: 6px; }
+
+  /* Ride list */
+  .table-wrap { max-height: 480px; overflow: auto; border: 1px solid var(--line); }
+  table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+  th, td { padding: 6px 10px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { position: sticky; top: 0; background: var(--soft); cursor: pointer; user-select: none; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  td.place { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover, tbody tr.on { background: #e3f0f6; }
+  .row-actions { display: flex; gap: 10px; justify-content: flex-end; margin-bottom: 8px; }
+
+  .tag { font-size: 0.72rem; padding: 1px 5px; border: 1px solid var(--line); color: var(--muted); margin-left: 4px; }
+
+
+  @media (max-width: 900px) {
+    h1 { font-size: 2.2rem; }
+    .map-grid, .two, .three { grid-template-columns: 1fr; }
+    #map { height: 420px; }
+  }
+  @media (max-width: 600px) {
+    .cards { grid-template-columns: 1fr 1fr; }
+    .card .value { font-size: 1.6rem; }
+  }
+</style>
+</head>
+<body>
+
+<!-- Site top bar, filled in by ../assets/site.js. -->
+<header id="site-topbar" data-page="wrapped"></header>
+
+<main class="wrap">
+  <h1>Divvy Wrapped</h1>
+  <p class="lead">Every route you've ridden, from your Divvy ride receipts.</p>
+
+  <div class="drop" id="drop" tabindex="0" role="button" aria-label="Choose receipt email files">
+    <strong>Drop your Divvy receipt emails here</strong>
+    <span class="muted">Outlook .msg files, .eml files, or a Gmail .mbox export.</span><br>
+    <button type="button" id="choose">Choose files</button>
+    <input type="file" id="files" multiple accept=".msg,.eml,.mbox,message/rfc822" hidden>
+  </div>
+  <p class="privacy">Your emails never leave this browser. They're read on your computer, and nothing is uploaded or saved.</p>
+  <p id="status"></p>
+
+  <details class="help">
+    <summary>How do I get my receipt emails?</summary>
+    <p class="small muted">Every Divvy ride sends an email titled "Ride Receipt" from no-reply@updates.divvybikes.com. Search your inbox for <b>Ride Receipt divvybikes</b> first.</p>
+    <h3>Outlook (Windows app)</h3>
+    <ol>
+      <li>Search for the receipts, click one, then press Ctrl+A to select them all.</li>
+      <li>Drag them onto your desktop or into a folder. Each becomes a .msg file.</li>
+      <li>Drop those files here (select them all with Ctrl+A in the folder).</li>
+    </ol>
+    <h3>Gmail</h3>
+    <ol>
+      <li>Search for the receipts, select them all, and give them a label such as "Divvy".</li>
+      <li>Go to <a href="https://takeout.google.com" target="_blank" rel="noopener">Google Takeout</a>, click "Deselect all", tick Mail, and under "All Mail data included" choose only your Divvy label.</li>
+      <li>When the export is ready, unzip it and drop the .mbox file here.</li>
+    </ol>
+    <p class="small muted">For just a few rides: open each receipt, click ⋮ → "Download message", and drop the .eml files here.</p>
+    <h3>Apple Mail or Thunderbird</h3>
+    <ol>
+      <li>Select the receipts and drag them into a folder. Each becomes a .eml file.</li>
+      <li>Drop those files here.</li>
+    </ol>
+  </details>
+
+  <div id="results">
+    <div class="years" id="years"></div>
+    <div class="cards" id="cards"></div>
+
+    <div class="section map-grid">
+      <div>
+        <h2>Your routes</h2>
+        <div id="map"></div>
+        <p class="chart-note">Darker lines are streets you rode more often. Click a route, a record or a row in the ride list to see that ride.</p>
+      </div>
+      <div>
+        <h2>Ride details</h2>
+        <div class="ride-detail" id="detail"><span class="muted">Click a route on the map.</span></div>
+        <div class="section" style="margin-top:24px">
+          <h2>Records</h2>
+          <div class="records" id="records"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section three">
+      <div>
+        <h2>Most visited stations</h2>
+        <ul class="rank" id="top-stations"></ul>
+      </div>
+      <div>
+        <h2>Top spots</h2>
+        <ul class="rank" id="top-spots"></ul>
+        <p class="chart-note">Stations and places you parked outside a station, grouped when within 100 m.</p>
+      </div>
+      <div>
+        <h2>Top routes</h2>
+        <ul class="rank" id="top-routes"></ul>
+        <p class="chart-note">Both directions counted together.</p>
+      </div>
+    </div>
+
+    <div class="section three">
+      <div>
+        <h2>When you ride</h2>
+        <div class="bars" id="by-hour"></div>
+        <div class="bar-labels" id="by-hour-labels"></div>
+        <p class="chart-note">Rides by start hour.</p>
+      </div>
+      <div>
+        <h2>Day of the week</h2>
+        <div class="bars" id="by-weekday"></div>
+        <div class="bar-labels" id="by-weekday-labels"></div>
+      </div>
+      <div>
+        <h2>By month</h2>
+        <div class="bars" id="by-month"></div>
+        <div class="bar-labels" id="by-month-labels"></div>
+      </div>
+    </div>
+
+    <div class="section two">
+      <div>
+        <h2>Bikes</h2>
+        <ul class="rank plain" id="bikes"></ul>
+      </div>
+      <div>
+        <h2>Money</h2>
+        <ul class="rank plain" id="money"></ul>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="row-actions">
+        <button class="btn ghost" id="download">Download rides as CSV</button>
+        <button class="btn ghost" id="add-more">Add more files</button>
+        <button class="btn ghost" id="clear">Start over</button>
+      </div>
+      <h2>Every ride</h2>
+      <div class="table-wrap"><table id="rides"></table></div>
+    </div>
+  </div>
+</main>
+
+
+<script>
+// --------------------------------------------------
+// Settings
+// --------------------------------------------------
+
+const STATIONS_URL = "../station_map/json/stations.json";  // export_station_map_json.py
+const STATION_PAGE_URL = "../station/?station=";
+const SPOT_RADIUS_M = 100;   // ride ends this close together count as one spot
+const TOP_N = 8;             // rows in each top list
+const LAKEFRONT_TRAIL_MI = 18;
+
+const { BASEMAP, el, MONTHS } = Site;
+const METERS_PER_MILE = 1609.344;
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+// --------------------------------------------------
+// State
+// --------------------------------------------------
+
+const rides = new Map();     // key -> ride (deduplicated across files)
+let stationsByName = new Map();
+let year = "all";            // "all" or "2026" etc.
+let shown = [];              // rides in the selected year
+let selectedKey = null;
+let sort = { col: "when", dir: -1 };
+let map = null;
+let mapReady = null;
+
+// --------------------------------------------------
+// Formatting
+// --------------------------------------------------
+
+const fmtInt = n => Math.round(n).toLocaleString("en-US");
+const fmt1 = n => n.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const money = n => (n < 0 ? "-" : "") + "$" + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const miles = m => m / METERS_PER_MILE;
+const plural = (n, word, many = word + "s") => `${fmtInt(n)} ${n === 1 ? word : many}`;
+
+function fmtDuration(min) {
+  if (min < 60) return `${fmtInt(min)} min`;
+  const h = Math.floor(min / 60), m = Math.round(min % 60);
+  return m ? `${h} hr ${m} min` : `${h} hr`;
+}
+function fmtDay(iso) {
+  const d = Site.toDate(iso);
+  return `${WEEKDAYS[(d.getUTCDay() + 6) % 7]}, ${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
+}
+function fmtClock(hhmm) {
+  if (!hhmm) return "";
+  let [h, m] = hhmm.split(":").map(Number);
+  const ap = h >= 12 ? "pm" : "am";
+  h = h % 12 || 12;
+  return `${h}:${String(m).padStart(2, "0")} ${ap}`;
+}
+// "1730 W Wolfram St, Chicago, IL 60657, United States" -> "1730 W Wolfram St"
+const shortPlace = p => (p || "Unknown").split(",")[0];
+const speedMph = r => (r.duration_min > 0 ? miles(r.distance_m) / (r.duration_min / 60) : null);
+const weekday = iso => (Site.toDate(iso).getUTCDay() + 6) % 7;   // Mon = 0
+const rideKey = r => r.receipt_number || `${r.date} ${r.start_time} ${r.bike_number}`;
+
+function stationFor(place) {
+  return place ? stationsByName.get(place.toLowerCase()) : undefined;
+}
+// A place's name, linked to its Station Savant page when we know the station.
+function placeNode(place, isAddress) {
+  const station = !isAddress && stationFor(place);
+  if (station) {
+    const a = el("a", "", station.name);
+    a.href = STATION_PAGE_URL + encodeURIComponent(station.station_id);
+    return a;
+  }
+  const span = el("span", "", isAddress ? `near ${shortPlace(place)}` : shortPlace(place));
+  if (isAddress) span.title = place;
+  return span;
+}
+
+// --------------------------------------------------
+// Reading files
+// --------------------------------------------------
+
+const status = document.getElementById("status");
+const input = document.getElementById("files");
+const drop = document.getElementById("drop");
+
+function setStatus(text, warn = false) {
+  status.textContent = text;
+  status.className = warn ? "warn" : "";
+}
+
+async function addFiles(fileList) {
+  const files = [...fileList];
+  if (!files.length) return;
+  let added = 0, dupes = 0, skipped = 0, failed = [];
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i];
+    setStatus(`Reading ${i + 1} of ${files.length}: ${f.name}`);
+    const results = Receipts.readFile(f.name, await f.arrayBuffer());
+    for (const res of results) {
+      if (res.ride) {
+        const key = rideKey(res.ride);
+        if (rides.has(key)) dupes++;
+        else { rides.set(key, { ...res.ride, key }); added++; }
+      } else if (res.error) failed.push(f.name);
+      else skipped++;
+    }
+    // Let the page repaint during big batches.
+    if (i % 25 === 24) await new Promise(r => setTimeout(r));
+  }
+  const parts = [`Added ${plural(added, "ride")}`];
+  if (dupes) parts.push(`${plural(dupes, "duplicate")} skipped`);
+  if (skipped) parts.push(`${plural(skipped, "email")} that weren't Divvy ride receipts skipped`);
+  if (failed.length) parts.push(`couldn't read ${failed.slice(0, 3).join(", ")}${failed.length > 3 ? ` and ${failed.length - 3} more` : ""}`);
+  setStatus(parts.join(" · ") + ".", added === 0);
+  if (rides.size) {
+    const years = [...new Set([...rides.values()].map(r => r.date.slice(0, 4)))].sort();
+    if (year !== "all" && !years.includes(year)) year = "all";
+    if (added && year === "all" && years.length > 1) year = years[years.length - 1];
+    render();
+  }
+}
+
+document.getElementById("choose").addEventListener("click", e => { e.stopPropagation(); input.click(); });
+document.getElementById("add-more").addEventListener("click", () => input.click());
+drop.addEventListener("click", () => input.click());
+drop.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); } });
+input.addEventListener("change", () => { addFiles(input.files); input.value = ""; });
+["dragenter", "dragover"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", e => addFiles(e.dataTransfer.files));
+// Files dropped anywhere else on the page shouldn't open in the tab.
+window.addEventListener("dragover", e => e.preventDefault());
+window.addEventListener("drop", e => { e.preventDefault(); if (e.target !== drop && !drop.contains(e.target)) addFiles(e.dataTransfer.files); });
+
+document.getElementById("clear").addEventListener("click", () => {
+  rides.clear(); selectedKey = null; year = "all";
+  document.getElementById("results").style.display = "none";
+  setStatus("Cleared.");
+});
+
+// --------------------------------------------------
+// Stats
+// --------------------------------------------------
+
+// Group ride ends (stations and street addresses) that are within
+// SPOT_RADIUS_M of each other. Named after the station if any end there was
+// at a station, else the most common street address.
+function buildSpots(list) {
+  const spots = [];
+  for (const r of list) {
+    for (const [place, isAddr, at] of [[r.start_place, r.start_is_address, r.origin],
+                                        [r.end_place, r.end_is_address, r.dest]]) {
+      if (!at) continue;
+      let spot = spots.find(s => Receipts.haversine(s.at, at) <= SPOT_RADIUS_M);
+      if (!spot) { spot = { at, visits: 0, names: new Map() }; spots.push(spot); }
+      spot.visits++;
+      const name = isAddr ? `@${place}` : place;
+      spot.names.set(name, (spot.names.get(name) || 0) + 1);
+    }
+  }
+  for (const s of spots) {
+    const named = [...s.names].sort((a, b) => b[1] - a[1]);
+    const station = named.find(([n]) => !n.startsWith("@"));
+    s.place = station ? station[0] : named[0][0].slice(1);
+    s.isAddress = !station;
+  }
+  return spots;
+}
+const spotOf = (spots, at) => (at ? spots.find(s => Receipts.haversine(s.at, at) <= SPOT_RADIUS_M) : null);
+
+function longestStreak(dates) {
+  const days = [...new Set(dates)].sort().map(d => Site.toDate(d).getTime() / 86400000);
+  let best = 0, run = 0, end = null, bestEnd = null;
+  days.forEach((d, i) => {
+    run = i && d - days[i - 1] === 1 ? run + 1 : 1;
+    if (run > best) { best = run; bestEnd = d; }
+  });
+  return best ? { days: best, last: new Date(bestEnd * 86400000).toISOString().slice(0, 10) } : null;
+}
+
+// --------------------------------------------------
+// Rendering
+// --------------------------------------------------
+
+function render() {
+  const all = [...rides.values()];
+  const years = [...new Set(all.map(r => r.date.slice(0, 4)))].sort();
+  shown = all.filter(r => year === "all" || r.date.startsWith(year))
+             .sort((a, b) => (a.date + a.start_time).localeCompare(b.date + b.start_time));
+  if (!shown.some(r => r.key === selectedKey)) selectedKey = null;
+  document.getElementById("results").style.display = "block";
+
+  renderYears(years);
+  renderCards();
+  renderRecords();
+  renderTopLists();
+  renderCharts();
+  renderBikesAndMoney();
+  renderTable();
+  renderMap();
+  renderDetail();
+}
+
+function renderYears(years) {
+  const box = document.getElementById("years");
+  box.replaceChildren();
+  const options = years.length > 1 ? ["all", ...years] : years;
+  for (const y of options) {
+    const b = el("button", y === year || (years.length === 1) ? "on" : "", y === "all" ? "All time" : y);
+    b.addEventListener("click", () => { year = y; render(); });
+    box.append(b);
+  }
+}
+
+function card(label, value, note) {
+  const c = el("div", "card");
+  c.append(el("div", "label", label), el("div", "value", value));
+  if (note) c.append(el("div", "note", note));
+  return c;
+}
+
+function renderCards() {
+  const totalM = shown.reduce((a, r) => a + r.distance_m, 0);
+  const timed = shown.filter(r => r.duration_min > 0 && r.distance_m > 0);
+  const timedMin = timed.reduce((a, r) => a + r.duration_min, 0);
+  const timedMi = miles(timed.reduce((a, r) => a + r.distance_m, 0));
+  const minutes = shown.reduce((a, r) => a + (r.duration_min || 0), 0);
+  const spent = shown.reduce((a, r) => a + r.total, 0);
+  const saved = shown.reduce((a, r) => a + r.savings, 0);
+  const days = new Set(shown.map(r => r.date)).size;
+  const mi = miles(totalM);
+  const laps = mi / LAKEFRONT_TRAIL_MI;
+
+  document.getElementById("cards").replaceChildren(
+    card("Rides", fmtInt(shown.length), `on ${plural(days, "day")}`),
+    card("Miles ridden", fmt1(mi), laps >= 1 ? `${fmt1(laps)}× the Lakefront Trail` : `${Math.round(laps * 100)}% of the Lakefront Trail`),
+    card("Time on a bike", fmtDuration(minutes), `${fmt1(shown.length ? minutes / shown.length : 0)} min per ride`),
+    card("Average speed", timedMin ? `${fmt1(timedMi / (timedMin / 60))} mph` : "–", "total miles ÷ total ride time"),
+    card("Spent", money(spent), `${money(shown.length ? spent / shown.length : 0)} per ride`),
+    card("Member savings", money(saved), "what receipts say you saved"),
+  );
+}
+
+function renderRecords() {
+  const box = document.getElementById("records");
+  box.replaceChildren();
+  const add = (label, ride, value, sub) => {
+    if (!ride) return;
+    const r = el("div", "record");
+    r.append(el("div", "label", label), el("div", "value", value),
+             el("div", "sub", sub || `${fmtDay(ride.date)} · ${shortPlace(ride.start_place)} → ${shortPlace(ride.end_place)}`));
+    r.addEventListener("click", () => selectRide(ride.key, true));
+    box.append(r);
+  };
+  const by = (f, dir = 1) => shown.filter(r => f(r) != null).sort((a, b) => dir * (f(b) - f(a)))[0];
+
+  const far = by(r => r.distance_m);
+  add("Longest ride", far, far && `${fmt1(miles(far.distance_m))} mi`);
+  const long = by(r => r.duration_min);
+  add("Most time on one ride", long, long && fmtDuration(long.duration_min));
+  // Speed only for rides of 5+ minutes: on shorter ones the rounding to
+  // whole minutes makes the speed meaningless.
+  const fast = by(r => (r.duration_min >= 5 ? speedMph(r) : null));
+  add("Fastest ride", fast, fast && `${fmt1(speedMph(fast))} mph`);
+  const early = by(r => r.start_minute, -1);
+  add("Earliest start", early, early && fmtClock(early.start_time));
+  const late = by(r => r.start_minute);
+  add("Latest start", late, late && fmtClock(late.start_time));
+
+  const perDay = new Map();
+  shown.forEach(r => perDay.set(r.date, (perDay.get(r.date) || 0) + 1));
+  const [busyDay, busyCount] = [...perDay].sort((a, b) => b[1] - a[1] || b[0].localeCompare(a[0]))[0] || [];
+  if (busyDay) {
+    const r = el("div", "record");
+    r.append(el("div", "label", "Busiest day"), el("div", "value", plural(busyCount, "ride")), el("div", "sub", fmtDay(busyDay)));
+    r.addEventListener("click", () => selectRide(shown.find(x => x.date === busyDay).key, true));
+    box.append(r);
+  }
+  const streak = longestStreak(shown.map(r => r.date));
+  if (streak && streak.days > 1) {
+    const r = el("div", "record");
+    r.style.cursor = "default";
+    r.append(el("div", "label", "Longest streak"), el("div", "value", `${streak.days} days in a row`), el("div", "sub", `ending ${fmtDay(streak.last)}`));
+    box.append(r);
+  }
+}
+
+function rankList(id, rows, empty) {
+  const ul = document.getElementById(id);
+  ul.replaceChildren();
+  if (!rows.length) { const li = el("li"); li.append(el("span", "empty", empty)); ul.append(li); return; }
+  rows.slice(0, TOP_N).forEach((row, i) => {
+    const li = el("li");
+    const name = el("span", "name");
+    name.append(row.node);
+    if (row.sub) name.append(el("span", "sub", row.sub));
+    li.append(el("span", "n", i + 1), name, el("span", "count", row.count));
+    ul.append(li);
+  });
+}
+
+function renderTopLists() {
+  // Most visited stations: ride ends at a station, by name.
+  const stationCounts = new Map();
+  for (const r of shown) {
+    for (const [p, isAddr, role] of [[r.start_place, r.start_is_address, "start"], [r.end_place, r.end_is_address, "end"]]) {
+      if (!p || isAddr) continue;
+      const c = stationCounts.get(p) || { starts: 0, ends: 0 };
+      c[role === "start" ? "starts" : "ends"]++;
+      stationCounts.set(p, c);
+    }
+  }
+  rankList("top-stations",
+    [...stationCounts].sort((a, b) => (b[1].starts + b[1].ends) - (a[1].starts + a[1].ends))
+      .map(([p, c]) => ({ node: placeNode(p, false), count: fmtInt(c.starts + c.ends),
+                          sub: `${plural(c.starts, "start")}, ${plural(c.ends, "end")}` })),
+    "No rides started or ended at a station.");
+
+  const spots = buildSpots(shown).sort((a, b) => b.visits - a.visits);
+  rankList("top-spots", spots.map(s => ({ node: placeNode(s.place, s.isAddress), count: fmtInt(s.visits),
+                                          sub: s.isAddress ? "outside a station" : "" })), "No rides yet.");
+
+  const routes = new Map();
+  for (const r of shown) {
+    const a = spotOf(spots, r.origin), b = spotOf(spots, r.dest);
+    if (!a || !b) continue;
+    const [x, y] = spots.indexOf(a) <= spots.indexOf(b) ? [a, b] : [b, a];
+    const key = `${spots.indexOf(x)}|${spots.indexOf(y)}`;
+    const e = routes.get(key) || { x, y, count: 0 };
+    e.count++;
+    routes.set(key, e);
+  }
+  rankList("top-routes",
+    [...routes.values()].filter(e => e.count > 1).sort((a, b) => b.count - a.count).map(e => {
+      const node = document.createDocumentFragment();
+      if (e.x === e.y) node.append(placeNode(e.x.place, e.x.isAddress), " (round trip)");
+      else node.append(placeNode(e.x.place, e.x.isAddress), " ↔ ", placeNode(e.y.place, e.y.isAddress));
+      return { node, count: fmtInt(e.count) };
+    }),
+    "No route ridden more than once yet.");
+}
+
+function bars(id, labels, counts, title) {
+  const box = document.getElementById(id);
+  const max = Math.max(1, ...counts);
+  box.replaceChildren(...counts.map((c, i) => {
+    const b = el("div", c ? "bar" : "bar zero");
+    b.style.height = `${(c / max) * 100}%`;
+    b.title = `${title(i)}: ${plural(c, "ride")}`;
+    return b;
+  }));
+  document.getElementById(id + "-labels").replaceChildren(...labels.map(l => el("span", "", l)));
+}
+
+function renderCharts() {
+  const hours = Array(24).fill(0);
+  shown.forEach(r => { if (r.start_minute != null) hours[Math.floor(r.start_minute / 60)]++; });
+  const hourLabel = h => (h === 0 ? "12a" : h < 12 ? `${h}a` : h === 12 ? "12p" : `${h - 12}p`);
+  bars("by-hour", hours.map((_, h) => (h % 3 === 0 ? hourLabel(h) : "")), hours,
+       h => `${hourLabel(h)}–${hourLabel((h + 1) % 24)}`);
+
+  const wd = Array(7).fill(0);
+  shown.forEach(r => wd[weekday(r.date)]++);
+  bars("by-weekday", WEEKDAYS, wd, i => WEEKDAYS[i]);
+
+  if (year === "all") {
+    // One bar per month from the first ride to the last.
+    const first = shown[0].date.slice(0, 7), last = shown[shown.length - 1].date.slice(0, 7);
+    const months = [];
+    for (let [y, m] = first.split("-").map(Number); `${y}-${String(m).padStart(2, "0")}` <= last; m === 12 ? (y++, m = 1) : m++) {
+      months.push(`${y}-${String(m).padStart(2, "0")}`);
+    }
+    const counts = months.map(mo => shown.filter(r => r.date.startsWith(mo)).length);
+    const every = Math.ceil(months.length / 12);
+    bars("by-month", months.map((mo, i) => (i % every === 0 ? MONTHS[Number(mo.slice(5)) - 1] : "")), counts,
+         i => `${MONTHS[Number(months[i].slice(5)) - 1]} ${months[i].slice(0, 4)}`);
+  } else {
+    const counts = Array(12).fill(0);
+    shown.forEach(r => counts[Number(r.date.slice(5, 7)) - 1]++);
+    bars("by-month", MONTHS.map(m => m[0]), counts, i => `${MONTHS[i]} ${year}`);
+  }
+}
+
+function renderBikesAndMoney() {
+  const types = new Map();
+  shown.forEach(r => types.set(r.bike_type || "Unknown", (types.get(r.bike_type || "Unknown") || 0) + 1));
+  const bikes = new Map();
+  shown.forEach(r => { if (r.bike_number) bikes.set(r.bike_number, (bikes.get(r.bike_number) || 0) + 1); });
+  const repeat = [...bikes].sort((a, b) => b[1] - a[1])[0];
+
+  const rows = [...types].sort((a, b) => b[1] - a[1])
+    .map(([t, n]) => ({ node: el("span", "", `${t} rides`), count: fmtInt(n), sub: `${Math.round((n / shown.length) * 100)}% of rides` }));
+  rows.push({ node: el("span", "", "Different bikes ridden"), count: fmtInt(bikes.size) });
+  if (repeat && repeat[1] > 1) rows.push({ node: el("span", "", `Bike ${repeat[0]}`), count: plural(repeat[1], "ride"), sub: "the bike you rode most" });
+  rankList("bikes", rows, "No bike details in these receipts.");
+
+  const sum = f => shown.reduce((a, r) => a + f(r), 0);
+  const parkedOut = shown.filter(r => r.parking_fee > 0);
+  const money_rows = [
+    { node: el("span", "", "Total paid"), count: money(sum(r => r.total)) },
+    { node: el("span", "", "Parking outside a station"), count: money(sum(r => r.parking_fee)),
+      sub: parkedOut.length ? `${plural(parkedOut.length, "ride")} with an out-of-station fee` : "never paid it" },
+    { node: el("span", "", "Taxes"), count: money(sum(r => r.tax)) },
+    { node: el("span", "", "Credits applied"), count: money(-sum(r => r.credits)) },
+    { node: el("span", "", "Member savings"), count: money(sum(r => r.savings)) },
+  ];
+  rankList("money", money_rows, "");
+}
+
+// --------------------------------------------------
+// Ride list
+// --------------------------------------------------
+
+const COLUMNS = [
+  { id: "when", label: "Date", value: r => r.date + r.start_time, text: r => `${r.date} ${fmtClock(r.start_time)}` },
+  { id: "from", label: "From", value: r => shortPlace(r.start_place), place: r => [r.start_place, r.start_is_address] },
+  { id: "to", label: "To", value: r => shortPlace(r.end_place), place: r => [r.end_place, r.end_is_address] },
+  { id: "min", label: "Min", num: true, value: r => r.duration_min ?? -1, text: r => r.duration_min ?? "" },
+  { id: "mi", label: "Miles", num: true, value: r => r.distance_m, text: r => fmt1(miles(r.distance_m)) },
+  { id: "mph", label: "mph", num: true, value: r => speedMph(r) ?? -1, text: r => (speedMph(r) ? fmt1(speedMph(r)) : "") },
+  { id: "bike", label: "Bike", value: r => r.bike_type || "", text: r => [r.bike_type, r.bike_number].filter(Boolean).join(" ") },
+  { id: "paid", label: "Paid", num: true, value: r => r.total, text: r => money(r.total) },
+];
+
+function renderTable() {
+  const table = document.getElementById("rides");
+  const head = el("thead"), tr = el("tr");
+  for (const c of COLUMNS) {
+    const th = el("th", c.num ? "num" : "", c.label + (sort.col === c.id ? (sort.dir > 0 ? " ▲" : " ▼") : ""));
+    th.addEventListener("click", () => {
+      sort = { col: c.id, dir: sort.col === c.id ? -sort.dir : (c.num ? -1 : 1) };
+      renderTable();
+    });
+    tr.append(th);
+  }
+  head.append(tr);
+  const col = COLUMNS.find(c => c.id === sort.col);
+  const list = [...shown].sort((a, b) => {
+    const x = col.value(a), y = col.value(b);
+    return sort.dir * (typeof x === "number" ? x - y : String(x).localeCompare(String(y)));
+  });
+  const body = el("tbody");
+  for (const r of list) {
+    const row = el("tr", r.key === selectedKey ? "on" : "");
+    row.dataset.key = r.key;
+    for (const c of COLUMNS) {
+      const td = el("td", c.num ? "num" : c.place ? "place" : "");
+      if (c.place) {
+        const [p, isAddr] = c.place(r);
+        td.append(placeNode(p, isAddr));
+        if (isAddr) td.append(el("span", "tag", "no station"));
+      } else td.textContent = c.text(r);
+      row.append(td);
+    }
+    row.addEventListener("click", () => selectRide(r.key, true));
+    body.append(row);
+  }
+  table.replaceChildren(head, body);
+}
+
+document.getElementById("download").addEventListener("click", () => {
+  const cols = ["receipt_number", "date", "start_time", "end_time", "duration_min", "distance_mi", "mph",
+                "bike_type", "bike_number", "start_place", "end_place", "origin_lat", "origin_lng",
+                "dest_lat", "dest_lng", "total", "parking_fee", "tax", "credits", "savings"];
+  const q = v => (v == null ? "" : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+  const lines = [cols.join(",")];
+  for (const r of shown) {
+    const row = { ...r, distance_mi: miles(r.distance_m).toFixed(3), mph: speedMph(r)?.toFixed(1),
+                  origin_lat: r.origin?.[0], origin_lng: r.origin?.[1], dest_lat: r.dest?.[0], dest_lng: r.dest?.[1] };
+    lines.push(cols.map(c => q(row[c])).join(","));
+  }
+  const a = el("a");
+  a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
+  a.download = `divvy_wrapped_${year === "all" ? "all_time" : year}.csv`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+
+// --------------------------------------------------
+// Map
+// --------------------------------------------------
+
+function ensureMap() {
+  if (map) return mapReady;
+  map = new maplibregl.Map({
+    container: "map", style: BASEMAP, center: [-87.65, 41.9], zoom: 11,
+    attributionControl: { compact: true },
+  });
+  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+  mapReady = new Promise(resolve => map.on("load", () => {
+    const empty = { type: "FeatureCollection", features: [] };
+    map.addSource("routes", { type: "geojson", data: empty });
+    map.addSource("ends", { type: "geojson", data: empty });
+    map.addSource("selected", { type: "geojson", data: empty });
+    // Many semi-transparent lines: streets ridden often come out darker.
+    map.addLayer({ id: "routes", type: "line", source: "routes",
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-color": "#267DA6", "line-opacity": 0.35,
+               "line-width": ["interpolate", ["linear"], ["zoom"], 10, 1.5, 14, 4] } });
+    map.addLayer({ id: "routes-hit", type: "line", source: "routes",
+      paint: { "line-color": "#000", "line-opacity": 0, "line-width": 12 } });
+    map.addLayer({ id: "ends", type: "circle", source: "ends",
+      paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 2, 14, 4],
+               "circle-color": ["case", ["get", "is_address"], "#ffffff", "#267DA6"],
+               "circle-stroke-color": "#267DA6", "circle-stroke-width": 1 } });
+    map.addLayer({ id: "selected", type: "line", source: "selected",
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-color": "#D82129", "line-width": 5 } });
+    map.addLayer({ id: "selected-ends", type: "circle", source: "selected", filter: ["==", "$type", "Point"],
+      paint: { "circle-radius": 6, "circle-color": ["case", ["get", "is_start"], "#ffffff", "#D82129"],
+               "circle-stroke-color": "#D82129", "circle-stroke-width": 2 } });
+
+    map.on("click", "routes-hit", e => selectRide(e.features[0].properties.key, false));
+    map.on("mouseenter", "routes-hit", () => { map.getCanvas().style.cursor = "pointer"; });
+    map.on("mouseleave", "routes-hit", () => { map.getCanvas().style.cursor = ""; });
+    resolve();
+  }));
+  return mapReady;
+}
+
+const lngLat = ([lat, lng]) => [lng, lat];
+
+async function renderMap() {
+  await ensureMap();
+  map.resize();
+  const routes = shown.filter(r => r.route.length > 1);
+  map.getSource("routes").setData({ type: "FeatureCollection", features: routes.map(r => ({
+    type: "Feature", properties: { key: r.key },
+    geometry: { type: "LineString", coordinates: r.route.map(lngLat) } })) });
+  const ends = [];
+  for (const r of shown) {
+    if (r.origin) ends.push({ type: "Feature", properties: { is_address: r.start_is_address }, geometry: { type: "Point", coordinates: lngLat(r.origin) } });
+    if (r.dest) ends.push({ type: "Feature", properties: { is_address: r.end_is_address }, geometry: { type: "Point", coordinates: lngLat(r.dest) } });
+  }
+  map.getSource("ends").setData({ type: "FeatureCollection", features: ends });
+  drawSelected();
+  const pts = shown.flatMap(r => r.route.length ? r.route : [r.origin, r.dest].filter(Boolean));
+  if (pts.length) fitTo(pts, false);
+}
+
+function fitTo(points, animate) {
+  const lats = points.map(p => p[0]), lngs = points.map(p => p[1]);
+  map.fitBounds([[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]],
+                { padding: 50, maxZoom: 15, animate });
+}
+
+function drawSelected() {
+  const r = rides.get(selectedKey);
+  const features = [];
+  if (r && r.route.length > 1) features.push({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: r.route.map(lngLat) } });
+  if (r && r.origin) features.push({ type: "Feature", properties: { is_start: true }, geometry: { type: "Point", coordinates: lngLat(r.origin) } });
+  if (r && r.dest) features.push({ type: "Feature", properties: { is_start: false }, geometry: { type: "Point", coordinates: lngLat(r.dest) } });
+  map.getSource("selected").setData({ type: "FeatureCollection", features });
+}
+
+function selectRide(key, zoom) {
+  selectedKey = selectedKey === key && !zoom ? null : key;
+  renderDetail();
+  document.querySelectorAll("#rides tbody tr").forEach(tr => tr.classList.toggle("on", tr.dataset.key === selectedKey));
+  if (!map) return;
+  mapReady.then(() => {
+    drawSelected();
+    const r = rides.get(selectedKey);
+    if (r && zoom && r.route.length) {
+      fitTo(r.route, true);
+      document.getElementById("map").scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  });
+}
+
+function renderDetail() {
+  const box = document.getElementById("detail");
+  const r = rides.get(selectedKey);
+  if (!r) { box.replaceChildren(el("span", "muted", "Click a route on the map.")); return; }
+  const name = el("div", "route-name");
+  name.append(placeNode(r.start_place, r.start_is_address), " → ", placeNode(r.end_place, r.end_is_address));
+  const dl = el("dl");
+  const row = (k, v) => { if (v !== "" && v != null) dl.append(el("dt", "", k), el("dd", "", v)); };
+  row("When", `${fmtDay(r.date)}, ${fmtClock(r.start_time)}${r.end_time ? `–${fmtClock(r.end_time)}` : ""}`);
+  row("Distance", `${fmt1(miles(r.distance_m))} mi`);
+  row("Ride time", r.duration_min != null ? `${r.duration_min} min` : "");
+  row("Speed", speedMph(r) ? `${fmt1(speedMph(r))} mph` : "");
+  row("Bike", [r.bike_type, r.bike_number && `#${r.bike_number}`].filter(Boolean).join(" "));
+  row("Paid", money(r.total) + (r.parking_fee ? ` (incl. ${money(r.parking_fee)} parking fee)` : ""));
+  if (r.start_is_address) row("Started at", r.start_place);
+  if (r.end_is_address) row("Ended at", r.end_place);
+  row("Receipt", r.receipt_number ? `#${r.receipt_number}` : "");
+  box.replaceChildren(name, dl);
+}
+
+// --------------------------------------------------
+// Station list (for links to Station Savant pages)
+// --------------------------------------------------
+
+fetch(STATIONS_URL).then(r => r.json()).then(data => {
+  stationsByName = new Map(data.stations.map(s => [s.name.toLowerCase(), s]));
+  if (rides.size) render();
+}).catch(err => console.warn("Station list not loaded; station names won't be linked.", err));
+</script>
+</body>
+</html>

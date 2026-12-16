@@ -12,7 +12,7 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
-<!-- Shared colors, fonts, top bar, search box and helpers (web/assets/). -->
+<!-- Shared colors, fonts, top bar, footer, search box and helpers (web/assets/). -->
 <link rel="stylesheet" href="../assets/site.css">
 <script src="../assets/site.js"></script>
 
@@ -26,18 +26,10 @@
   h2 { font-size: 1.6rem; margin: 40px 0 12px; }
   h3 { font-size: 1.5rem; margin: 0 0 10px; text-align: center; }
 
-  /* Top bar: logo, page links, station search. */
-  .topbar {
-    display: grid; grid-template-columns: auto 1fr minmax(240px, 340px);
-    align-items: center; gap: 24px; padding-top: 20px; padding-bottom: 16px;
-  }
-  .brand img { width: 260px; max-width: 60vw; }
-  .brand-text { font-size: 1.8rem; }
-
   .message { padding: 40px 0; font-size: 1.2rem; text-align: center; color: var(--muted); }
 
   /* Above the fold: three cards of equal height. */
-  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; align-items: stretch; }
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; align-items: stretch; margin-top: 8px; }
   .card { border: 1px solid var(--blue); padding: 16px; min-width: 0; }
 
   /* Left card: location map, name, bio lines, yearly table. */
@@ -109,40 +101,18 @@
     position: fixed; z-index: 30; pointer-events: none; display: none;
     padding: 6px 9px; background: var(--ink); color: #fff; font-size: 0.8rem; line-height: 1.4;
   }
-  footer { padding: 40px 0; }
+
 
   @media (max-width: 1000px) {
     .cards, .two { grid-template-columns: 1fr; }
     .metrics { grid-template-columns: repeat(3, 1fr); }
-    .topbar { grid-template-columns: 1fr; gap: 12px; }
   }
 </style>
 </head>
 <body>
 
-<header class="wrap topbar">
-  <a class="brand" href="../" title="Go to the homepage">
-    <img src="../assets/divvy_savant_logo_underconst.png" alt="Divvy Savant"
-         onerror="this.hidden = true; this.nextElementSibling.hidden = false;">
-    <span class="brand-text" hidden>Divvy Savant</span>
-  </a>
-  <nav class="nav">
-    <a href="../">Home</a>
-    <a href="../station_map/">Station Map</a>
-  </nav>
-  <div class="ss-wrap">
-    <div class="ss-box">
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <circle cx="10.5" cy="10.5" r="6.5"></circle>
-        <line x1="15.5" y1="15.5" x2="21" y2="21"></line>
-      </svg>
-      <input id="search" type="text" placeholder="Search stations" autocomplete="off"
-             spellcheck="false" aria-label="Search stations" role="combobox"
-             aria-expanded="false" aria-controls="suggestions">
-    </div>
-    <ul class="ss-list" id="suggestions" role="listbox" hidden></ul>
-  </div>
-</header>
+<!-- Site top bar (with the station search), filled in by assets/site.js. -->
+<header id="site-topbar" data-page="station"></header>
 
 <main class="wrap">
   <div class="message" id="message">Loading…</div>
@@ -200,10 +170,6 @@
   </div>
 </main>
 
-<footer class="wrap">
-  Trip data: Divvy (Lyft Bikes and Scooters). Docked trips only (dockless e-bike and
-  scooter trips have no station).
-</footer>
 
 <div id="tooltip"></div>
 
@@ -215,6 +181,7 @@
 const META_URL = "json/meta.json";                      // export_station_pages_json.py
 const STATION_DIR = "json/stations/";
 const MAP_STATIONS_URL = "../station_map/json/stations.json";  // export_station_map_json.py
+const TRIP_EXPLORER_URL = "../trip_explorer/";
 
 // Shared helpers from assets/site.js.
 const { BASEMAP, REGION_LABELS, el, MONTHS, toDate, toISO, fmtDate } = Site;
@@ -428,7 +395,8 @@ function renderPercentiles(s, meta) {
 // Right card: where riders went / came from (last 30 days)
 // --------------------------------------------------
 // From the station's trip_ends (export_station_pages_json.py): trip ends at
-// stations, and dockless ends grouped onto a ~100 m grid.
+// stations, and dockless ends grouped onto a ~100 m grid. Clicking a station's
+// dot opens those trips in Trip Explorer.
 
 // Dot size, the same on every station page: radius = TRIP_DOT_PX x the square
 // root of the trip count, so dot area is proportional to trips (1 trip: 3 px,
@@ -444,7 +412,16 @@ const TRIP_WORDS = {
                dots: "started", noStation: "No station (bike picked up outside a dock)" },
 };
 
-function renderTripMap(s, meta) {
+// The station_id behind a station's dot. trip_ends has only its name and
+// location, so find the station with that name in stations.json (the nearest
+// one, if several share the name).
+function stationAt(mapStations, name, lat, lng) {
+  const away = st => Math.abs(st.lat - lat) + Math.abs(st.lon - lng);
+  const match = d3.least(mapStations.filter(st => st.name === name), away);
+  return match && away(match) < 0.001 ? match.station_id : null;
+}
+
+function renderTripMap(s, meta, mapStations) {
   const ends = s.trip_ends;
   const caption = $("trip-caption");
   const period = `${fmtDate(meta.trip_map_first_day)} – ${fmtDate(meta.data_end)}`;
@@ -475,7 +452,7 @@ function renderTripMap(s, meta) {
     map.getSource("trips").setData({ type: "FeatureCollection", features: points.map(([lat, lng, name, trips]) => ({
       type: "Feature", geometry: { type: "Point", coordinates: [lng, lat] },
       properties: { label: `${name || words.noStation}: ${plural(trips, "trip")}`,
-                    r: dotRadius(trips), dockless: !name },
+                    r: dotRadius(trips), dockless: !name, name, lat, lng },
     })) });
 
     const round = ends.round_trips[mode];
@@ -484,6 +461,7 @@ function renderTripMap(s, meta) {
     caption.textContent = total
       ? `${words.points} of the ${fmt(total)} ${words.trips} (${period})` +
         `${round === 1 ? ", 1 of them a round trip" : round ? `, ${fmt(round)} of them round trips` : ""}. ` +
+        `Click a blue dot to see those trips in Trip Explorer. ` +
         `Black dots are trips with no station. ` +
         `Click “${words.word}” to see where trips ${words.other}.`
       : `No ${words.trips} from ${period}. Click “${words.word}” to see where trips ${words.other}.`;
@@ -508,10 +486,19 @@ function renderTripMap(s, meta) {
       "circle-radius": 6, "circle-color": COLORS.red, "circle-stroke-color": "#fff", "circle-stroke-width": 2,
     } });
     map.on("mouseenter", "trips", e => {
-      map.getCanvas().style.cursor = "pointer";
+      map.getCanvas().style.cursor = e.features[0].properties.dockless ? "" : "pointer";
       popup.setLngLat(e.features[0].geometry.coordinates).setText(e.features[0].properties.label).addTo(map);
     });
     map.on("mouseleave", "trips", () => { map.getCanvas().style.cursor = ""; popup.remove(); });
+    // "went": from this station to the clicked one; "came from": the reverse.
+    map.on("click", "trips", e => {
+      const p = e.features[0].properties;
+      const other = p.dockless ? null : stationAt(mapStations, p.name, p.lat, p.lng);
+      if (!other) return;
+      const [from, to] = mode === "went" ? [s.station_id, other] : [other, s.station_id];
+      window.location.href = `${TRIP_EXPLORER_URL}?` +
+        new URLSearchParams({ from, to, start: meta.trip_map_first_day, end: meta.data_end });
+    });
     update(true);
   });
 
@@ -678,12 +665,7 @@ async function main() {
     fetch(MAP_STATIONS_URL).then(r => r.json()),
   ]);
   const mapStations = mapJson.stations;
-  Site.setupStationSearch({
-    input: $("search"),
-    list: $("suggestions"),
-    stations: mapStations,
-    onPick: st => { window.location.search = `?station=${encodeURIComponent(st.station_id)}`; },
-  });
+  // The station search is in the site top bar (assets/site.js).
 
   if (!stationId) { showMessage("Search for a station to see its page."); return; }
   const res = await fetch(`${STATION_DIR}${fileKey(stationId)}.json`);
@@ -698,7 +680,7 @@ async function main() {
   renderBio(s, meta);
   renderYearly(s, meta);
   renderPercentiles(s, meta);
-  renderTripMap(s, meta);
+  renderTripMap(s, meta, mapStations);
 
   const total = s.total;
   if (!s.months || !total || total.departures + total.arrivals === 0) {
