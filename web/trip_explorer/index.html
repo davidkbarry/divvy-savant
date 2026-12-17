@@ -33,12 +33,28 @@
   .label { font-weight: 700; font-size: 0.95rem; margin-bottom: 6px; }
   .label-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
   .label-row .label { margin: 0; }
+
+  /* Place pickers (Departure, Arrival): one box for stations, neighborhoods,
+     Regions and Anywhere. Built on the search box styles in site.css. */
+  .filters .ss-box { height: 42px; padding: 0 6px 0 14px; }
   .filters .ss-list { left: 0; right: auto; max-width: calc(100vw - 48px); }
-  button, select, input { font: inherit; color: inherit; }
-  select, input[type="date"] {
+  .filters .ss-list li { display: flex; justify-content: space-between; gap: 12px; }
+  .filters .ss-list li span:first-child { overflow: hidden; text-overflow: ellipsis; }
+  .filters .ss-list li.head {
+    padding: 10px 10px 3px; font-size: 0.8rem; font-weight: 700; color: var(--muted); cursor: default;
+  }
+  .filters .ss-list li.off { color: var(--muted); cursor: default; }
+  .filters .ss-list li .note { flex: none; color: var(--muted); font-size: 0.85rem; }
+  .kind { flex: none; color: var(--muted); font-size: 0.85rem; }
+  .clear {
+    flex: none; width: 30px; height: 30px; border: 0; background: none; cursor: pointer;
+    font-size: 1.2rem; line-height: 1; color: var(--muted);
+  }
+  .clear:hover { color: var(--ink); }
+  button, input { font: inherit; color: inherit; }
+  input[type="date"] {
     border: 1px solid var(--line); background: var(--soft); padding: 7px 10px; border-radius: 0; height: 37px;
   }
-  select { width: 100%; }
   .btn {
     border: 1px solid var(--line); background: #fff; padding: 4px 10px; cursor: pointer; font-size: 0.9rem;
   }
@@ -50,8 +66,8 @@
   .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   .presets .btn { font-size: 0.82rem; padding: 3px 8px; }
   .dates { display: flex; align-items: center; gap: 8px; }
-  #swap { height: 37px; }
-  :is(.btn, select, input, a):focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  #swap { height: 42px; }
+  :is(.btn, .clear, input, a):focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
   .ss-box input:focus-visible { outline: none; }
 
   /* Time slider: two range inputs on one track. The first handle can pass
@@ -86,6 +102,7 @@
   #map { height: 520px; border: 1px solid var(--line); }
   .solo #map { height: 560px; }
   .two.solo { grid-template-columns: 1fr; }
+  #map-side { margin-bottom: 8px; }
   .chart { margin-bottom: 20px; }
   .chart svg { display: block; width: 100%; }
   .chart text { font-family: "Roboto Condensed", sans-serif; font-size: 12px; fill: var(--muted); }
@@ -116,7 +133,6 @@
   @media (max-width: 640px) {
     .wrap { padding: 0 16px; }
     .places { grid-template-columns: 1fr; }
-    #to-type .btn { padding: 4px 7px; }
     #swap { justify-self: start; }
     .metrics { grid-template-columns: repeat(2, 1fr); }
     .dates input { min-width: 0; flex: 1; }
@@ -134,36 +150,29 @@
   <section class="filters" aria-label="Filters">
     <div class="row places">
       <div class="field">
-        <div class="label-row"><label class="label" for="from">Departure station</label></div>
+        <label class="label" for="from" style="display: block">Departure</label>
         <div class="ss-wrap">
           <div class="ss-box">
-            <input id="from" type="text" placeholder="Search stations" autocomplete="off" spellcheck="false"
-                   role="combobox" aria-expanded="false" aria-controls="from-list">
+            <input id="from" type="text" placeholder="Station, neighborhood or Region" autocomplete="off"
+                   spellcheck="false" role="combobox" aria-expanded="false" aria-controls="from-list">
+            <span class="kind" id="from-kind"></span>
+            <button class="clear" id="from-clear" type="button" aria-label="Clear departure" hidden>×</button>
           </div>
           <ul class="ss-list" id="from-list" role="listbox" hidden></ul>
         </div>
       </div>
-      <button class="btn" id="swap" type="button" title="Swap the departure and arrival stations">⇄ Swap</button>
+      <button class="btn" id="swap" type="button" title="Swap departure and arrival">⇄ Swap</button>
       <div class="field">
-        <div class="label-row">
-          <span class="label">Arrival</span>
-          <div class="group" id="to-type" role="group" aria-label="Arrival type">
-            <button class="btn" type="button" data-type="any">Anywhere</button>
-            <button class="btn" type="button" data-type="station">Station</button>
-            <button class="btn" type="button" data-type="community">Neighborhood</button>
-            <button class="btn" type="button" data-type="region">Region</button>
-          </div>
-        </div>
-        <div class="ss-wrap" id="to-station">
+        <label class="label" for="to" style="display: block">Arrival</label>
+        <div class="ss-wrap">
           <div class="ss-box">
-            <input id="to" type="text" placeholder="Search stations" autocomplete="off" spellcheck="false"
-                   aria-label="Arrival station" role="combobox" aria-expanded="false" aria-controls="to-list">
+            <input id="to" type="text" placeholder="Station, neighborhood or Region" autocomplete="off"
+                   spellcheck="false" role="combobox" aria-expanded="false" aria-controls="to-list">
+            <span class="kind" id="to-kind"></span>
+            <button class="clear" id="to-clear" type="button" aria-label="Clear arrival" hidden>×</button>
           </div>
           <ul class="ss-list" id="to-list" role="listbox" hidden></ul>
         </div>
-        <select id="to-community" aria-label="Arrival neighborhood"></select>
-        <select id="to-region" aria-label="Arrival Region"></select>
-        <select id="to-any" disabled aria-label="Arrival"><option>Anywhere</option></select>
       </div>
     </div>
 
@@ -203,6 +212,10 @@
     </div>
     <div class="two solo" id="layout">
       <div>
+        <div class="group" id="map-side" role="group" aria-label="Stations on the map" hidden>
+          <button class="btn" type="button" data-side="to">Arrival stations</button>
+          <button class="btn" type="button" data-side="from">Departure stations</button>
+        </div>
         <div id="map"></div>
         <p class="caption" id="map-caption"></p>
       </div>
@@ -217,7 +230,7 @@
       <h2 style="margin-top: 24px">Trips</h2>
       <p class="caption" id="list-caption"></p>
       <div class="table-wrap"><table>
-        <thead><tr><th>Date</th><th>Start time</th><th>Arrival station</th>
+        <thead><tr><th>Date</th><th>Start time</th><th>Departure station</th><th>Arrival station</th>
           <th class="num">Duration (min)</th><th>Rider</th><th>Bike</th></tr></thead>
         <tbody id="rows"></tbody>
       </table></div>
@@ -295,32 +308,76 @@ let index;                      // index.json
 const byId = new Map();         // station_id -> station
 const byKey = new Map();        // key in the trip files -> station
 
+// A place is anything the Departure and Arrival boxes can hold:
+//   {id, type, name, stations}
+//   type: "any", "region", "community" or "station"; stations: the stations
+//   in it (null for Anywhere)
+// There is one object per place, so places can be compared with ===.
+const ANYWHERE = { id: "any", type: "any", name: "Anywhere", stations: null };
+const KINDS = { any: "", region: "Region", community: "Neighborhood", station: "Station" };
+let places = [];                // every place, in the order the lists show them
+const placeById = new Map();    // "station:<station_id>", "region:North", ... -> place
+
+function setupPlaces() {
+  const group = (type, names, label = n => n) => names.map(n => ({
+    id: `${type}:${n}`, type, name: label(n), stations: index.stations.filter(s => s[type] === n),
+  })).filter(p => p.stations.length);
+  const communities = [...new Set(index.stations.map(s => s.community).filter(Boolean))].sort(d3.ascending);
+  places = [
+    ANYWHERE,
+    ...group("region", REGION_ORDER, r => REGION_LABELS[r]),
+    ...group("community", communities),
+    ...index.stations.map(s => ({ id: `station:${s.station_id}`, type: "station", name: s.name, stations: [s] })),
+  ];
+  for (const p of places) { p.lower = p.name.toLowerCase(); placeById.set(p.id, p); }
+}
+const placeOf = station => placeById.get(`station:${station.station_id}`);
+const isStation = place => Boolean(place) && place.type === "station";
+
 const state = {
-  from: null,                   // departure station
-  toType: "any",                // "any", "station", "community" or "region"
-  to: null,                     // arrival station, community or region (by toType)
+  from: null, to: null,         // places; null = nothing picked yet
+  mapSide: "to",                // stations on the map when neither end is a single station
   start: "", end: "",           // "YYYY-MM-DD", both included
   days: new Set([0, 1, 2, 3, 4, 5, 6]),
   t0: 0, t1: 1440,              // start time in minutes: t0 <= time < t1, or past midnight if t0 > t1
 };
+const otherSide = side => (side === "from" ? "to" : "from");
+const ready = () => Boolean(state.from && state.to);
+
+// Pick a place (or null) for one side. Once one side is a real place, an
+// empty other side means Anywhere. Both sides can't be Anywhere: the list
+// doesn't offer it, and clearing the only real place empties both.
+function setPlace(side, place) {
+  const other = otherSide(side);
+  state[side] = place;
+  const real = p => p && p !== ANYWHERE;
+  if (real(place)) state[other] = state[other] || ANYWHERE;
+  else if (!place) {
+    if (real(state[other])) state[side] = ANYWHERE;
+    else state[other] = null;
+  }
+}
 
 // The query is kept in the page's URL, so it can be linked to and shared:
-//   ?from=<station_id>
+//   ?from=<station_id> | ?from_neighborhood=Lincoln Park | ?from_region=North
 //   &to=<station_id> | &to_neighborhood=Lincoln Park | &to_region=North
 //   &start=2026-11-01&end=2026-11-30&days=1,2,3,4,5 (1 = Mon)&time=07:00-09:00
+// A side that isn't in the URL is Anywhere.
+const URL_TYPES = [["station", ""], ["community", "_neighborhood"], ["region", "_region"]];
 function readURL() {
   const params = new URLSearchParams(window.location.search);
   const problems = [];
-  const station = name => {
-    const id = params.get(name);
-    if (id && !byId.has(id)) problems.push(`No station with ID “${id}” in the last year of trips.`);
-    return byId.get(id) || null;
-  };
-  state.from = station("from");
-  const community = params.get("to_neighborhood"), region = params.get("to_region");
-  if (params.has("to")) { state.toType = "station"; state.to = station("to"); }
-  else if (community && index.stations.some(s => s.community === community)) { state.toType = "community"; state.to = community; }
-  else if (region && REGION_ORDER.includes(region)) { state.toType = "region"; state.to = region; }
+  for (const side of ["from", "to"]) {
+    for (const [type, suffix] of URL_TYPES) {
+      const value = params.get(side + suffix);
+      if (!value) continue;
+      const place = placeById.get(`${type}:${value}`);
+      if (place) setPlace(side, place);
+      else problems.push(type === "station" ? `No station with ID “${value}” in the last year of trips.`
+                                            : `No ${KINDS[type]} called “${value}”.`);
+      break;
+    }
+  }
 
   const inWindow = (iso, fallback) => !/^\d{4}-\d{2}-\d{2}$/.test(iso || "") ? fallback
     : iso < index.first_day ? index.first_day : iso > index.last_day ? index.last_day : iso;
@@ -337,11 +394,11 @@ function readURL() {
 
 function writeURL() {
   const params = new URLSearchParams();
-  if (state.from) params.set("from", state.from.station_id);
-  if (state.to) {
-    if (state.toType === "station") params.set("to", state.to.station_id);
-    if (state.toType === "community") params.set("to_neighborhood", state.to);
-    if (state.toType === "region") params.set("to_region", state.to);
+  for (const side of ["from", "to"]) {
+    const place = state[side];
+    if (!place || place === ANYWHERE) continue;
+    const [type, suffix] = URL_TYPES.find(([t]) => t === place.type);
+    params.set(side + suffix, place.id.slice(type.length + 1));
   }
   if (state.start !== index.first_day) params.set("start", state.start);
   if (state.end !== index.last_day) params.set("end", state.end);
@@ -356,82 +413,120 @@ const allDay = () => state.t0 === 0 && state.t1 === 1440;
 // --------------------------------------------------
 // Trip files
 // --------------------------------------------------
-// One binary file per departure station; the columns are described in
-// export_trip_explorer_json.py.
+// Each station has a file of its departures and one of its arrivals (columns:
+// export_trip_explorer_json.py). A trip between two stations is in both, so
+// a query reads one side's files and checks the other end of each trip.
 
-const tripCache = new Map();    // station_id -> Promise of columns
+const PARALLEL = 24;            // files downloaded at a time
+const fileCache = new Map();    // "departures/<key>" -> Promise of columns
 
-function loadTrips(station) {
-  if (!station.departures) {
-    return Promise.resolve({ n: 0, started: [], arrival: [], duration: [], flags: [] });
-  }
-  if (!tripCache.has(station.station_id)) {
-    const promise = fetch(`${DATA_DIR}trips/${station.key}.bin`).then(async res => {
-      if (!res.ok) throw new Error(`Trip file: HTTP ${res.status}`);
+function loadFile(folder, station) {
+  const name = `${folder}/${station.key}`;
+  if (!fileCache.has(name)) {
+    const promise = fetch(`${DATA_DIR}${name}.bin`).then(async res => {
+      if (!res.ok) throw new Error(`${name}.bin: HTTP ${res.status}`);
       const buffer = await res.arrayBuffer();
       const n = new DataView(buffer).getUint32(0, true);
-      if (buffer.byteLength !== 4 + 11 * n) throw new Error("Trip file has an unexpected size");
+      if (buffer.byteLength !== 4 + 11 * n) throw new Error(`${name}.bin has an unexpected size`);
       return {
-        n,
+        n, key: station.key,
         started: new Uint32Array(buffer, 4, n),
-        arrival: new Uint32Array(buffer, 4 + 4 * n, n),
+        other: new Uint32Array(buffer, 4 + 4 * n, n),
         duration: new Uint16Array(buffer, 4 + 8 * n, n),
         flags: new Uint8Array(buffer, 4 + 10 * n, n),
       };
     });
-    promise.catch(() => tripCache.delete(station.station_id));   // so it can be retried
-    tripCache.set(station.station_id, promise);
+    promise.catch(() => fileCache.delete(name));   // so it can be retried
+    fileCache.set(name, promise);
   }
-  return tripCache.get(station.station_id);
+  return fileCache.get(name);
 }
 
-// Keys of the arrival stations in the query; null = any (including no station).
-function arrivalKeys() {
-  if (state.toType === "any" || !state.to) return null;
-  if (state.toType === "station") return new Set([state.to.key]);
-  return new Set(index.stations.filter(s => s[state.toType] === state.to).map(s => s.key));
+// The side with fewer trips to download: {folder, stations, trips, otherKeys}.
+// otherKeys: keys allowed at the other end; null = any, including no station.
+function planQuery() {
+  const keys = place => (place.stations ? new Set(place.stations.map(s => s.key)) : null);
+  const side = (folder, place, other) => place.stations && {
+    folder, stations: place.stations.filter(s => s[folder]),
+    trips: d3.sum(place.stations, s => s[folder]), otherKeys: keys(other),
+  };
+  const options = [side("departures", state.from, state.to), side("arrivals", state.to, state.from)];
+  return d3.least(options.filter(Boolean), o => o.trips);
+}
+
+// Download the plan's files. onProgress gets the share done (0 to 1);
+// isCurrent says if the query is still wanted, so an old one stops early.
+async function loadTrips(plan, onProgress, isCurrent) {
+  const files = new Array(plan.stations.length);
+  let next = 0, done = 0;
+  async function worker() {
+    while (next < plan.stations.length && isCurrent()) {
+      const i = next++;
+      files[i] = await loadFile(plan.folder, plan.stations[i]);
+      done += files[i].n;
+      onProgress(done / plan.trips);
+    }
+  }
+  await Promise.all(d3.range(Math.min(PARALLEL, plan.stations.length)).map(worker));
+  return files;
 }
 
 // Every filter uses the trip's start date and time.
-function runQuery(trips) {
-  const keys = arrivalKeys();
-  const first = dayNumber(state.start), last = dayNumber(state.end);
+function runQuery(plan, files) {
+  const first = dayNumber(state.start) * 1440, last = (dayNumber(state.end) + 1) * 1440;
   const { t0, t1 } = state, overnight = t0 > t1;
   const dayOn = DAY_NAMES.map((_, d) => state.days.has(d));
+  const { otherKeys } = plan;
 
-  const rows = [], durations = [];
-  const byHour = new Array(24).fill(0), byDay = new Array(7).fill(0), byArrival = new Map();
-  let members = 0;
+  const matches = [];                          // [{file, rows}], rows sorted by start time
+  const byHour = new Array(24).fill(0), byDay = new Array(7).fill(0);
+  const byHere = new Map(), byOther = new Map();
   const bikes = new Array(index.rideable_types.length).fill(0);
-  for (let i = 0; i < trips.n; i++) {
-    const day = Math.floor(trips.started[i] / 1440);
-    if (day < first) continue;
-    if (day > last) break;                     // trips are sorted by start time
-    const wd = weekday(day);
-    if (!dayOn[wd]) continue;
-    const minute = trips.started[i] % 1440;
-    if (overnight ? minute < t0 && minute >= t1 : minute < t0 || minute >= t1) continue;
-    const key = trips.arrival[i];
-    if (keys && !keys.has(key)) continue;
-    rows.push(i);
-    durations.push(trips.duration[i]);
-    byHour[Math.floor(minute / 60)] += 1;
-    byDay[wd] += 1;
-    byArrival.set(key, (byArrival.get(key) || 0) + 1);
-    members += trips.flags[i] & 1;
-    bikes[trips.flags[i] >> 1] += 1;
+  const durations = new Uint32Array(65536);    // trips per duration value, for the median
+  let total = 0, members = 0;
+  for (const file of files) {
+    const { started, other, duration, flags } = file;
+    const rows = [];
+    for (let i = d3.bisectLeft(started, first); i < file.n && started[i] < last; i++) {
+      const minute = started[i] % 1440;
+      if (overnight ? minute < t0 && minute >= t1 : minute < t0 || minute >= t1) continue;
+      const wd = weekday((started[i] - minute) / 1440);
+      if (!dayOn[wd]) continue;
+      const key = other[i];
+      if (otherKeys && !otherKeys.has(key)) continue;
+      rows.push(i);
+      durations[duration[i]] += 1;
+      byHour[Math.floor(minute / 60)] += 1;
+      byDay[wd] += 1;
+      byOther.set(key, (byOther.get(key) || 0) + 1);
+      members += flags[i] & 1;
+      bikes[flags[i] >> 1] += 1;
+    }
+    if (!rows.length) continue;
+    matches.push({ file, rows });
+    byHere.set(file.key, rows.length);
+    total += rows.length;
   }
-  return { rows, byHour, byDay, byArrival, members, bikes, dayCounts: countDays(),
-           median: durations.length ? d3.median(durations) / 10 : null };
+  const [byFrom, byTo] = plan.folder === "departures" ? [byHere, byOther] : [byOther, byHere];
+  return { plan, matches, total, byHour, byDay, byFrom, byTo, members, bikes,
+           dayCounts: countDays(), median: median(durations, total) };
+}
+
+// Median in minutes, from counts of each duration (in tenths of a minute).
+function median(counts, total) {
+  if (!total) return null;
+  const at = rank => { let seen = 0, v = -1; while (seen <= rank) seen += counts[++v]; return v; };
+  return (at(Math.floor((total - 1) / 2)) + at(Math.floor(total / 2))) / 20;
 }
 
 // Days behind the per-day averages, by weekday: days in the date range, on
-// the chosen weekdays, with loaded data, while the departure station (and
-// the arrival station, if one is picked) was in service. Days with no trips count.
+// the chosen weekdays, with loaded data, while the departure and arrival
+// stations were in service (single stations only; neighborhoods and Regions
+// count every day). Days with no trips count.
 function countDays() {
   let first = state.start, last = state.end;
-  const places = [state.from, state.toType === "station" ? state.to : null];
-  for (const s of places.filter(Boolean)) {
+  for (const place of [state.from, state.to].filter(isStation)) {
+    const s = place.stations[0];
     if (s.first_trip_day && s.first_trip_day > first) first = s.first_trip_day;
     if (s.last_trip_day && s.last_trip_day < last) last = s.last_trip_day;
   }
@@ -446,10 +541,17 @@ function countDays() {
 // --------------------------------------------------
 // Map
 // --------------------------------------------------
-// No departure station yet: every station; click one to pick it.
-// After that: the arrival stations, sized by trips; click one to see only
-// the trips that ended there.
+// Red = departure stations, blue = arrival stations.
+// Nothing picked yet: every station, in blue; click one to pick it.
+// One end is a single station: that station, plus the stations at the other
+// end, sized by trips. Neither is: the stations at one end (state.mapSide).
+// Clicking a dot picks that station for its side.
 
+const SIDE_COLORS = { from: "#D82129", to: "#267DA6" };
+const SIDE_WORDS = {
+  from: { color: "Red", station: "departure station", verb: "started" },
+  to: { color: "Blue", station: "arrival station", verb: "ended" },
+};
 let map, mapReady = false, lastResult = null, lastFit = "";
 
 function setupMap() {
@@ -466,12 +568,12 @@ function setupMap() {
   map.on("load", () => {
     map.addSource("dots", { type: "geojson", data: empty });
     map.addLayer({ id: "dots", type: "circle", source: "dots", paint: {
-      "circle-radius": ["get", "r"], "circle-color": "#267DA6", "circle-opacity": 0.7,
+      "circle-radius": ["get", "r"], "circle-color": ["get", "color"], "circle-opacity": 0.7,
       "circle-stroke-color": "#fff", "circle-stroke-width": 1,
     } });
     map.addSource("here", { type: "geojson", data: empty });
     map.addLayer({ id: "here", type: "circle", source: "here", paint: {
-      "circle-radius": 7, "circle-color": "#D82129", "circle-stroke-color": "#fff", "circle-stroke-width": 2,
+      "circle-radius": 7, "circle-color": ["get", "color"], "circle-stroke-color": "#fff", "circle-stroke-width": 2,
     } });
     for (const layer of ["dots", "here"]) {
       map.on("mousemove", layer, e => {
@@ -482,10 +584,9 @@ function setupMap() {
       map.on("mouseleave", layer, () => { map.getCanvas().style.cursor = ""; popup.remove(); });
     }
     map.on("click", "dots", e => {
-      const station = byId.get(e.features[0].properties.station_id);
+      const { station_id, side } = e.features[0].properties;
       popup.remove();
-      if (!state.from) state.from = station;
-      else { state.toType = "station"; state.to = station; }
+      setPlace(side, placeOf(byId.get(station_id)));
       update();
     });
     mapReady = true;
@@ -498,42 +599,63 @@ const feature = (s, properties) => ({ type: "Feature",
   properties: { station_id: s.station_id, ...properties } });
 const collection = features => ({ type: "FeatureCollection", features });
 
+// Which side's stations are drawn as sized dots.
+function dotSide() {
+  if (isStation(state.from)) return "to";
+  if (isStation(state.to)) return "from";
+  return state.mapSide;
+}
+
 function drawMap() {
+  $("map-side").hidden = !lastResult || isStation(state.from) || isStation(state.to);
+  for (const b of $("map-side").children) {
+    b.classList.toggle("on", b.dataset.side === state.mapSide);
+    b.setAttribute("aria-pressed", b.dataset.side === state.mapSide);
+  }
   if (!mapReady) return;
-  const result = lastResult;
-  let dots, fitTo;
-  if (!state.from || !result) {
-    dots = index.stations.filter(s => s.lat != null && s.departures).map(s => feature(s, { label: s.name, r: 4 }));
-    $("map-caption").textContent = "Click a station to pick it as the departure station.";
+  const result = lastResult, side = dotSide();
+  const marker = which => {
+    const s = isStation(state[which]) ? state[which].stations[0] : null;
+    return s && s.lat != null ? [feature(s, { label: s.name, color: SIDE_COLORS[which] })] : [];
+  };
+  let dots, here;
+  if (!result) {
+    const pick = state.from ? "to" : "from";
+    dots = index.stations.filter(s => s.lat != null && (s.departures || s.arrivals))
+      .map(s => feature(s, { label: s.name, r: 4, side: pick, color: SIDE_COLORS.to }));
+    here = [];
+    $("map-caption").textContent = `Click a station to pick it as the ${SIDE_WORDS[pick].station}.`;
   } else {
+    const fixed = isStation(state[otherSide(side)]) ? state[otherSide(side)].stations[0] : null;
+    const pair = fixed && isStation(state[side]);
+    const counts = side === "to" ? result.byTo : result.byFrom;
     // Dot area is proportional to trips, at the trip map's scale on the
     // station page (3 px x square root of trips), or smaller if the biggest
     // dot would pass 24 px.
-    const ends = [...result.byArrival].map(([key, trips]) => [byKey.get(key), trips])
-      .filter(([s]) => s && s.lat != null).sort((a, b) => b[1] - a[1]);
+    const ends = pair ? [] : [...counts].map(([key, trips]) => [byKey.get(key), trips])
+      .filter(([s]) => s && s.lat != null && s !== fixed).sort((a, b) => b[1] - a[1]);
     const scale = ends.length ? Math.min(3, 24 / Math.sqrt(ends[0][1])) : 3;
-    dots = ends.filter(([s]) => s !== state.from).map(([s, trips]) =>
-      feature(s, { label: `${s.name}: ${plural(trips, "trip")}`, r: Math.max(2, scale * Math.sqrt(trips)) }));
-    // A picked arrival station shows even with no trips.
-    if (!dots.length && state.toType === "station" && state.to && state.to !== state.from && state.to.lat != null) {
-      dots = [feature(state.to, { label: `${state.to.name}: 0 trips`, r: 4 })];
-    }
-    const noStation = result.byArrival.get(0) || 0;
-    const round = result.byArrival.get(state.from.key) || 0;
-    $("map-caption").textContent = (state.toType === "station" && state.to
+    dots = ends.map(([s, trips]) => feature(s, {
+      label: `${s.name}: ${plural(trips, "trip")}`, r: Math.max(2, scale * Math.sqrt(trips)),
+      side, color: SIDE_COLORS[side] }));
+    here = marker("to").concat(marker("from"));
+
+    const dotWords = SIDE_WORDS[side], fixedWords = SIDE_WORDS[otherSide(side)];
+    const noStation = counts.get(0) || 0;
+    const round = fixed && !pair ? counts.get(fixed.key) || 0 : 0;
+    $("map-caption").textContent = pair
       ? "Red is the departure station; blue is the arrival station."
-      : "Red is the departure station. Blue dots are arrival stations; bigger dots mean more trips. Click one to see only those trips.") +
-      (round ? ` ${plural(round, "round trip")} back to ${state.from.name}.` : "") +
-      (noStation ? ` ${plural(noStation, "trip")} ended outside a station and ${noStation === 1 ? "isn't" : "aren't"} on the map.` : "");
+      : (fixed ? `${fixedWords.color} is the ${fixedWords.station}. ` : "") +
+        `${dotWords.color} dots are ${dotWords.station}s; bigger dots mean more trips. Click one to see only those trips.` +
+        (round ? ` ${plural(round, "round trip")} at ${fixed.name}.` : "") +
+        (noStation ? ` ${plural(noStation, "trip")} ${dotWords.verb} outside a station and ${noStation === 1 ? "isn't" : "aren't"} on the map.` : "");
   }
-  const here = state.from && state.from.lat != null ? [feature(state.from, { label: state.from.name })] : [];
   map.getSource("dots").setData(collection(dots));
   map.getSource("here").setData(collection(here));
 
-  // Zoom to the dots when the stations change, not on every filter change.
-  const fit = JSON.stringify([state.from && state.from.station_id, state.toType,
-                              state.toType === "station" && state.to ? state.to.station_id : state.to]);
-  fitTo = dots.concat(here).map(f => f.geometry.coordinates);
+  // Zoom to the dots when the places change, not on every filter change.
+  const fit = JSON.stringify([result && state.from.id, result && state.to.id, side]);
+  const fitTo = dots.concat(here).map(f => f.geometry.coordinates);
   if (fit !== lastFit && fitTo.length) {
     lastFit = fit;
     const lons = fitTo.map(p => p[0]), lats = fitTo.map(p => p[1]);
@@ -550,7 +672,7 @@ function drawMap() {
 // Bars of trip counts. bars: [{label, count, tip: [lines]}, ...]
 function barChart(box, bars, { tickEvery = 1, name }) {
   const width = box.clientWidth || 500, height = 200;
-  const margin = { top: 8, right: 4, bottom: 22, left: 44 };
+  const margin = { top: 8, right: 4, bottom: 22, left: 56 };
   const x = d3.scaleBand().domain(d3.range(bars.length)).range([margin.left, width - margin.right]).paddingInner(0.2);
   const y = d3.scaleLinear().domain([0, d3.max(bars, b => b.count) || 1]).nice(4).range([height - margin.bottom, margin.top]);
   const ticks = y.ticks(4).filter(Number.isInteger);
@@ -599,18 +721,15 @@ function stationLink(s) {
 }
 
 function drawSummary() {
-  const { rows, dayCounts, members, bikes, median } = lastResult;
-  const title = $("title");
-  title.replaceChildren(stationLink(state.from), " → ");
-  if (!state.to || state.toType === "any") title.append("anywhere");
-  else if (state.toType === "station") title.append(stationLink(state.to));
-  else title.append(state.toType === "region" ? REGION_LABELS[state.to] : state.to);
+  const { total, dayCounts, members, bikes, median } = lastResult;
+  const name = place => (isStation(place) ? stationLink(place.stations[0]) : place.name);
+  $("title").replaceChildren(name(state.from), " → ", name(state.to));
 
   const dayPreset = DAY_PRESETS.find(p => sameDays(p[1]));
   const daysText = dayPreset ? dayPreset[0].toLowerCase() : [...state.days].sort().map(d => DAY_NAMES[d]).join(", ");
   $("filters-text").textContent = `${fmtDate(state.start)} – ${fmtDate(state.end)} · ${daysText} · ${timeText()}`;
 
-  const n = rows.length, days = d3.sum(dayCounts);
+  const n = total, days = d3.sum(dayCounts);
   const ebike = index.rideable_types.indexOf("electric_bike");
   const share = count => (n ? `${Math.round(100 * count / n)}%` : "—");
   const perDay = days ? n / days : null;
@@ -629,30 +748,48 @@ function drawSummary() {
   $("metrics").children[1].title = `Average over ${plural(days, "day")}, including days with no trips`;
 }
 
-let shownRows = 0;
+// The trip list is newest first. Each file's matches are sorted by start
+// time, so the next trip is the latest one at the end of any file's list.
+let shownRows = 0, cursors = [];
+function nextTrip() {
+  const latest = d3.greatest(cursors, c => c.match.file.started[c.match.rows[c.at]]);
+  const trip = { file: latest.match.file, i: latest.match.rows[latest.at] };
+  latest.at -= 1;
+  if (latest.at < 0) cursors = cursors.filter(c => c !== latest);
+  return trip;
+}
+
 function drawRows(more) {
-  const { rows, trips } = lastResult;
-  if (!more) { shownRows = 0; $("rows").replaceChildren(); }
-  const until = Math.min(shownRows + ROWS_STEP, rows.length);
+  const { matches, total, plan } = lastResult;
+  if (!more) {
+    shownRows = 0;
+    cursors = matches.map(match => ({ match, at: match.rows.length - 1 }));
+    $("rows").replaceChildren();
+  }
+  const stationCell = (key, how) => {
+    const cell = el("td", "station"), station = byKey.get(key);
+    if (station) cell.append(stationLink(station));
+    else cell.textContent = key ? "Unknown station" : `No station (${how} outside a dock)`;
+    return cell;
+  };
+  const until = Math.min(shownRows + ROWS_STEP, total);
   for (; shownRows < until; shownRows++) {
-    const i = rows[rows.length - 1 - shownRows];       // newest first
-    const day = Math.floor(trips.started[i] / 1440);
-    const arrival = byKey.get(trips.arrival[i]);
-    const station = el("td", "station");
-    if (arrival) station.append(stationLink(arrival));
-    else station.textContent = trips.arrival[i] ? "Unknown station" : "No station (left outside a dock)";
-    const type = index.rideable_types[trips.flags[i] >> 1];
+    const { file, i } = nextTrip();
+    const day = Math.floor(file.started[i] / 1440);
+    const [from, to] = plan.folder === "departures" ? [file.key, file.other[i]] : [file.other[i], file.key];
+    const type = index.rideable_types[file.flags[i] >> 1];
     const tr = el("tr");
     tr.append(el("td", "", `${DAY_NAMES[weekday(day)]} ${fmtDate(dayISO(day))}`),
-              el("td", "", fmtTime(trips.started[i] % 1440)), station,
-              el("td", "num", fmt1(trips.duration[i] / 10)),
-              el("td", "", trips.flags[i] & 1 ? "Member" : "Casual"),
+              el("td", "", fmtTime(file.started[i] % 1440)),
+              stationCell(from, "picked up"), stationCell(to, "left"),
+              el("td", "num", fmt1(file.duration[i] / 10)),
+              el("td", "", file.flags[i] & 1 ? "Member" : "Casual"),
               el("td", "", RIDEABLE_LABELS[type] || type));
     $("rows").append(tr);
   }
-  $("list-caption").textContent = `Showing ${fmt(shownRows)} of ${plural(rows.length, "trip")}, newest first.`;
-  $("more").hidden = shownRows >= rows.length;
-  $("more").textContent = `Show ${Math.min(ROWS_STEP, rows.length - shownRows)} more`;
+  $("list-caption").textContent = `Showing ${fmt(shownRows)} of ${plural(total, "trip")}, newest first.`;
+  $("more").hidden = shownRows >= total;
+  $("more").textContent = `Show ${Math.min(ROWS_STEP, total - shownRows)} more`;
 }
 
 // --------------------------------------------------
@@ -679,44 +816,133 @@ const datePresetStart = days => {
   return iso < index.first_day ? index.first_day : iso;
 };
 
-function setupStationInput(input, list, get, set) {
-  Site.setupStationSearch({ input, list, stations: index.stations,
-    onPick: s => { set(byId.get(s.station_id)); input.blur(); update(); } });
-  input.addEventListener("focus", () => input.select());
-  // Leaving the box empty clears the station; half-typed text goes back to
-  // the picked station's name.
-  input.addEventListener("blur", () => {
-    if (!input.value.trim() && get()) { set(null); update(); }
-    else input.value = get() ? get().name : "";
+// --------------------------------------------------
+// Place pickers (Departure and Arrival)
+// --------------------------------------------------
+// Opening the box lists Anywhere, the Regions and the neighborhoods; typing
+// searches those and the stations. Same matching rules as the station search
+// in site.js: every typed word must be in the name, and names that start
+// with the first word come first.
+
+const MAX_STATIONS = 12;        // station suggestions shown
+const GROUPS = [["any", ""], ["region", "Regions"], ["community", "Neighborhoods"], ["station", "Stations"]];
+
+function searchPlaces(text) {
+  const words = text.toLowerCase().replace(/&/g, " ").split(/\s+/).filter(Boolean);
+  if (!words.length) return places.filter(p => p.type !== "station");
+  const typed = text.trim();
+  const hits = places.filter(p => p.id === `station:${typed}` || words.every(w => p.lower.includes(w)));
+  return GROUPS.flatMap(([type]) => {
+    const inGroup = hits.filter(p => p.type === type);
+    const starts = inGroup.filter(p => p.lower.startsWith(words[0]));
+    const all = starts.concat(inGroup.filter(p => !p.lower.startsWith(words[0])));
+    return type === "station" ? all.slice(0, MAX_STATIONS) : all;
   });
 }
 
-function setupControls() {
-  setupStationInput($("from"), $("from-list"), () => state.from, s => { state.from = s; });
-  setupStationInput($("to"), $("to-list"), () => (state.toType === "station" ? state.to : null), s => { state.to = s; });
+function setupPicker(side) {
+  const input = $(side), list = $(`${side}-list`);
+  let shown = [];               // [{place, li}] that can be picked, in order
+  let active = -1;
+  let typed = false;            // the text was typed, so it's a search
 
-  const communities = [...new Set(index.stations.map(s => s.community).filter(Boolean))].sort(d3.ascending);
-  const fill = (select, prompt, options) => {
-    select.append(new Option(prompt, ""), ...options.map(([value, label]) => new Option(label, value)));
-    select.addEventListener("change", () => { state.to = select.value || null; update(); });
-  };
-  fill($("to-community"), "Choose a neighborhood", communities.map(c => [c, c]));
-  fill($("to-region"), "Choose a Region", REGION_ORDER.map(r => [r, REGION_LABELS[r]]));
-
-  for (const b of $("to-type").children) {
-    b.addEventListener("click", () => {
-      if (state.toType === b.dataset.type) return;
-      state.toType = b.dataset.type;
-      state.to = null;
-      update();
-      if (state.toType === "station") $("to").focus();
-    });
-    toggles.push([b, () => state.toType === b.dataset.type]);
+  function close() {
+    list.hidden = true;
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+    shown = [];
+    active = -1;
   }
+
+  function setActive(i, scroll) {
+    active = i;
+    shown.forEach(({ li }, j) => { li.classList.toggle("active", j === i); li.setAttribute("aria-selected", j === i); });
+    if (!shown[i]) { input.removeAttribute("aria-activedescendant"); return; }
+    input.setAttribute("aria-activedescendant", shown[i].li.id);
+    if (scroll) shown[i].li.scrollIntoView({ block: "nearest" });
+  }
+
+  function open() {
+    const found = searchPlaces(typed ? input.value : "");
+    const taken = state[otherSide(side)] === ANYWHERE;      // both can't be Anywhere
+    list.replaceChildren();
+    shown = [];
+    if (!typed) list.append(el("li", "head", `Type to search ${fmt(index.stations.length)} stations, or pick from the list`));
+    for (const [type, heading] of GROUPS) {
+      const group = found.filter(p => p.type === type);
+      if (group.length && heading) list.append(el("li", "head", heading));
+      for (const place of group) {
+        const li = el("li");
+        li.append(el("span", "", place.name));
+        if (place === ANYWHERE && taken) {
+          li.className = "off";
+          li.append(el("span", "note", `already the ${side === "from" ? "arrival" : "departure"}`));
+          li.setAttribute("aria-disabled", "true");
+        } else {
+          const i = shown.length;
+          li.id = `${side}-option-${i}`;
+          if (type === "station" && place.stations[0].is_retired) li.append(el("span", "note", "retired"));
+          li.addEventListener("click", () => pick(place));
+          li.addEventListener("mousemove", () => { if (active !== i) setActive(i, false); });
+          shown.push({ place, li });
+        }
+        li.setAttribute("role", "option");
+        list.append(li);
+      }
+    }
+    if (!found.length) list.append(el("li", "empty", "No matching places"));
+    list.hidden = false;
+    list.scrollTop = 0;
+    input.setAttribute("aria-expanded", "true");
+    setActive(typed && shown.length ? 0 : -1, false);
+  }
+
+  function pick(place) {
+    typed = false;
+    setPlace(side, place);
+    close();
+    input.blur();
+    update();
+  }
+
+  // Keep the focus in the box while the list is clicked or scrolled.
+  list.addEventListener("mousedown", e => e.preventDefault());
+  input.addEventListener("focus", () => { typed = false; input.select(); open(); });
+  input.addEventListener("click", () => { if (list.hidden) open(); });
+  input.addEventListener("input", () => { typed = true; open(); });
+  // Leaving the box empty clears it; half-typed text goes back to the place.
+  input.addEventListener("blur", () => {
+    const cleared = typed && !input.value.trim() && state[side];
+    typed = false;
+    close();
+    if (cleared) { setPlace(side, null); update(); } else syncControls();
+  });
+  input.addEventListener("keydown", e => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (list.hidden) open();
+      if (!shown.length) return;
+      const step = e.key === "ArrowDown" ? 1 : -1;
+      setActive(active < 0 && step < 0 ? shown.length - 1 : (active + step + shown.length) % shown.length, true);
+    } else if (e.key === "Enter" && shown[active]) {
+      e.preventDefault(); pick(shown[active].place);
+    } else if (e.key === "Escape" && !list.hidden) {
+      typed = false; input.value = state[side] ? state[side].name : ""; input.select(); close();
+    }
+  });
+  $(`${side}-clear`).addEventListener("click", () => { setPlace(side, null); update(); });
+}
+
+function setupControls() {
+  setupPicker("from");
+  setupPicker("to");
   $("swap").addEventListener("click", () => {
     [state.from, state.to] = [state.to, state.from];
     update();
   });
+  for (const b of $("map-side").children) {
+    b.addEventListener("click", () => { state.mapSide = b.dataset.side; drawMap(); });
+  }
 
   // Dates. Picking a first date after the last one moves both.
   for (const id of ["start", "end"]) {
@@ -770,14 +996,13 @@ function setupControls() {
 
 // Make every control show the current state.
 function syncControls() {
-  if (document.activeElement !== $("from")) $("from").value = state.from ? state.from.name : "";
-  for (const [type, id] of [["any", "to-any"], ["station", "to-station"], ["community", "to-community"], ["region", "to-region"]]) {
-    $(id).hidden = state.toType !== type;
+  for (const side of ["from", "to"]) {
+    const place = state[side];
+    if (document.activeElement !== $(side)) $(side).value = place ? place.name : "";
+    $(`${side}-kind`).textContent = place ? KINDS[place.type] : "";
+    $(`${side}-clear`).hidden = !place || place === ANYWHERE;
   }
-  if (document.activeElement !== $("to")) $("to").value = state.toType === "station" && state.to ? state.to.name : "";
-  $("to-community").value = state.toType === "community" && state.to ? state.to : "";
-  $("to-region").value = state.toType === "region" && state.to ? state.to : "";
-  $("swap").disabled = !(state.from && state.toType === "station" && state.to);
+  $("swap").disabled = !state.from && !state.to;
   $("start").value = state.start;
   $("end").value = state.end;
 
@@ -813,36 +1038,40 @@ async function update(note) {
   clearTimeout(urlTimer);                       // dragging the slider updates many times a second
   urlTimer = setTimeout(writeURL, 200);
 
+  const isCurrent = () => number === updateNumber;
   let result = null;
-  if (state.from) {
+  if (ready()) {
     $("results").classList.add("loading");
+    const plan = planQuery();
+    // Say how far along a long download is.
+    const started = Date.now();
+    const onProgress = share => {
+      if (isCurrent() && share < 1 && Date.now() - started > 400) showMessage(`Loading trips… ${Math.round(share * 100)}%`);
+    };
     try {
-      const trips = await loadTrips(state.from);
-      if (number !== updateNumber) return;      // a newer update is on its way
-      result = { ...runQuery(trips), trips };
+      const files = await loadTrips(plan, onProgress, isCurrent);
+      if (!isCurrent()) return;                 // a newer update is on its way
+      result = runQuery(plan, files);
     } catch (err) {
-      if (number !== updateNumber) return;
+      if (!isCurrent()) return;
       console.error(err);
-      note = "Couldn't load this station's trips. Check your connection, then change a filter to try again.";
+      note = "Couldn't load these trips. Check your connection, then change a filter to try again.";
     }
-    $("results").classList.remove("loading");
-  } else {
-    $("results").classList.remove("loading");
-    note = note || "Pick a departure station to see its trips.";
+  } else if (!note) {
+    note = state.from ? "Now pick an arrival." : state.to ? "Now pick a departure."
+      : "Pick a departure or an arrival to see trips.";
   }
+  $("results").classList.remove("loading");
   lastResult = result;
 
-  const any = Boolean(result && result.rows.length);
+  const any = Boolean(result && result.total);
   if (result && !any) note = "No trips match these filters.";
-  else if (any && !state.to && state.toType !== "any") {
-    note = note || `Showing trips to anywhere. Pick an arrival ${{ station: "station", community: "neighborhood", region: "Region" }[state.toType]} to narrow them.`;
-  }
   showMessage(note);
   $("summary").hidden = !result;
   $("charts").hidden = !any;
   $("list").hidden = !any;
   $("layout").classList.toggle("solo", !any);
-  document.title = state.from ? `${state.from.name} – Trip Explorer` : "Trip Explorer – Divvy Savant";
+  document.title = ready() ? `${state.from.name} → ${state.to.name} – Trip Explorer` : "Trip Explorer – Divvy Savant";
   if (result) drawSummary();
   if (any) { drawCharts(); drawRows(false); }
   if (mapReady) map.resize();
@@ -850,10 +1079,12 @@ async function update(note) {
 }
 
 async function main() {
-  const res = await fetch(`${DATA_DIR}index.json`);
+  // no-cache: check for a newer file, so it always matches this page.
+  const res = await fetch(`${DATA_DIR}index.json`, { cache: "no-cache" });
   if (!res.ok) throw new Error(`index.json: HTTP ${res.status}`);
   index = await res.json();
   for (const s of index.stations) { byId.set(s.station_id, s); byKey.set(s.key, s); }
+  setupPlaces();
   const problems = readURL();
   setupControls();
   setupMap();
@@ -862,7 +1093,7 @@ async function main() {
   let timer;
   window.addEventListener("resize", () => {
     clearTimeout(timer);
-    timer = setTimeout(() => { if (lastResult && lastResult.rows.length) drawCharts(); }, 200);
+    timer = setTimeout(() => { if (lastResult && lastResult.total) drawCharts(); }, 200);
   });
 }
 
