@@ -125,6 +125,48 @@
     .cards { grid-template-columns: 1fr 1fr; }
     .card .value { font-size: 1.6rem; }
   }
+
+  /* "Save as PDF" prints this page; these styles are the PDF's layout.
+     They come last so they win over the narrow-screen styles above (a
+     sheet of paper counts as a narrow screen). */
+  .save-row { text-align: center; margin: -12px 0 24px; }
+  .print-only, #print-year { display: none; }
+  @media print {
+    @page { margin: 0.5in; }
+    * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+    .no-print, .site-topbar, #status { display: none !important; }
+    .print-only { display: block; }
+    #print-year { display: inline; }
+    .wrap { max-width: none; padding: 0; }
+    a { color: inherit; text-decoration: none; }
+    h1 { font-size: 2.4rem; margin: 0 0 4px; }
+    h2 { font-size: 1.15rem; margin-bottom: 6px; break-after: avoid; }
+    .lead { font-size: 1rem; margin-bottom: 14px; }
+    #results { margin-top: 0; }
+    .section { margin-top: 20px; }
+
+    .cards { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .card { padding: 8px 12px; }
+    .card .value { font-size: 1.6rem; }
+    .map-grid { display: block; }
+    #print-map { display: block; width: 100%; max-height: 3.6in; object-fit: contain; }
+    body.no-map-picture .map-column { display: none; }
+    .records { grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .record { padding: 8px 10px; }
+    .record .value { font-size: 1.15rem; }
+    .record .sub { font-size: 0.75rem; }
+
+    .three { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+    .two { grid-template-columns: 1fr 1fr; gap: 20px; }
+    .rank li { padding: 4px 0; font-size: 0.85rem; }
+    .rank .name { white-space: normal; }
+    .bars { height: 90px; }
+    .bar-labels { overflow: hidden; }
+    .bar-labels span { min-width: 0; overflow: visible; white-space: nowrap; }
+    #by-month-labels { font-size: 0.55rem; }   /* room for 12 names on "All time" */
+    .card, .record, .rank li, .three, .two { break-inside: avoid; }
+    .site-footer { margin-top: 20px; padding: 10px 0 0; }
+  }
 </style>
 </head>
 <body>
@@ -133,19 +175,20 @@
 <header id="site-topbar" data-page="wrapped"></header>
 
 <main class="wrap">
-  <h1>Divvy Wrapped</h1>
-  <p class="lead">Every route you've ridden, from your Divvy ride receipts.</p>
+  <h1>Divvy Wrapped<span id="print-year"></span></h1>
+  <p class="lead print-only" id="print-dates"></p>
+  <p class="lead no-print">Every route you've ridden, from your Divvy ride receipts.</p>
 
-  <div class="drop" id="drop" tabindex="0" role="button" aria-label="Choose receipt email files">
+  <div class="drop no-print" id="drop" tabindex="0" role="button" aria-label="Choose receipt email files">
     <strong>Drop your Divvy receipt emails here</strong>
     <span class="muted">Outlook .msg files, .eml files, or a Gmail .mbox export.</span><br>
     <button type="button" id="choose">Choose files</button>
     <input type="file" id="files" multiple accept=".msg,.eml,.mbox,message/rfc822" hidden>
   </div>
-  <p class="privacy">Your emails never leave this browser. They're read on your computer, and nothing is uploaded or saved.</p>
+  <p class="privacy no-print">Your emails never leave this browser. They're read on your computer, and nothing is uploaded or saved.</p>
   <p id="status"></p>
 
-  <details class="help">
+  <details class="help no-print">
     <summary>How do I get my receipt emails?</summary>
     <p class="small muted">Every Divvy ride sends an email titled "Ride Receipt" from no-reply@updates.divvybikes.com. Search your inbox for <b>Ride Receipt divvybikes</b> first.</p>
     <h3>Outlook (Windows app)</h3>
@@ -169,18 +212,21 @@
   </details>
 
   <div id="results">
-    <div class="years" id="years"></div>
+    <div class="years no-print" id="years"></div>
+    <div class="save-row no-print"><button type="button" class="btn" id="save-pdf">Save as PDF</button></div>
     <div class="cards" id="cards"></div>
 
     <div class="section map-grid">
-      <div>
+      <div class="map-column">
         <h2>Your routes</h2>
-        <div id="map"></div>
-        <p class="chart-note">Darker lines are streets you rode more often. Click a route, a record or a row in the ride list to see that ride.</p>
+        <div id="map" class="no-print"></div>
+        <canvas id="print-map" class="print-only"></canvas>
+        <p class="chart-note print-only">Darker lines are streets you rode more often. Map © CARTO, © OpenStreetMap contributors.</p>
+        <p class="chart-note no-print">Darker lines are streets you rode more often. Click a route, a record or a row in the ride list to see that ride.</p>
       </div>
       <div>
-        <h2>Ride details</h2>
-        <div class="ride-detail" id="detail"><span class="muted">Click a route on the map.</span></div>
+        <h2 class="no-print">Ride details</h2>
+        <div class="ride-detail no-print" id="detail"><span class="muted">Click a route on the map.</span></div>
         <div class="section" style="margin-top:24px">
           <h2>Records</h2>
           <div class="records" id="records"></div>
@@ -235,7 +281,7 @@
       </div>
     </div>
 
-    <div class="section">
+    <div class="section no-print">
       <div class="row-actions">
         <button class="btn ghost" id="download">Download rides as CSV</button>
         <button class="btn ghost" id="add-more">Add more files</button>
@@ -258,6 +304,8 @@ const STATION_PAGE_URL = "../station/?station=";
 const SPOT_RADIUS_M = 100;   // ride ends this close together count as one spot
 const TOP_N = 8;             // rows in each top list
 const LAKEFRONT_TRAIL_MI = 18;
+const MAP_WAIT_MS = 8000;    // longest "Save as PDF" waits for the map
+const PAGE_TITLE = document.title;
 
 const { BASEMAP, el, MONTHS } = Site;
 const METERS_PER_MILE = 1609.344;
@@ -384,6 +432,7 @@ window.addEventListener("drop", e => { e.preventDefault(); if (e.target !== drop
 document.getElementById("clear").addEventListener("click", () => {
   rides.clear(); selectedKey = null; year = "all";
   document.getElementById("results").style.display = "none";
+  document.title = PAGE_TITLE;
   setStatus("Cleared.");
 });
 
@@ -438,6 +487,14 @@ function render() {
              .sort((a, b) => (a.date + a.start_time).localeCompare(b.date + b.start_time));
   if (!shown.some(r => r.key === selectedKey)) selectedKey = null;
   document.getElementById("results").style.display = "block";
+
+  // The PDF's heading, and its suggested file name (browsers use the title).
+  const label = year !== "all" ? year : years.length === 1 ? years[0] : "All Time";
+  document.title = `Divvy Wrapped ${label}`;
+  document.getElementById("print-year").textContent = ` ${label}`;
+  const first = shown[0].date, last = shown[shown.length - 1].date;
+  document.getElementById("print-dates").textContent =
+    first === last ? Site.fmtDate(first) : `${Site.fmtDate(first)} to ${Site.fmtDate(last)}`;
 
   renderYears(years);
   renderCards();
@@ -836,6 +893,64 @@ function renderDetail() {
   row("Receipt", r.receipt_number ? `#${r.receipt_number}` : "");
   box.replaceChildren(name, dl);
 }
+
+// --------------------------------------------------
+// Save as PDF
+// --------------------------------------------------
+// Opens the browser's print window, where the rider picks "Save as PDF".
+// The PDF is made on their computer, like everything else on this page. Its
+// layout is the @media print block in this page's <style>.
+
+// The live map often prints blank, so the PDF uses a picture of it: every
+// route in the selected year, without the selected ride. Then the live map
+// goes back to how the rider had it.
+async function drawPrintMap() {
+  await ensureMap();
+  const camera = { center: map.getCenter(), zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() };
+  const pixelRatio = map.getPixelRatio();
+  const showSelected = v => ["selected", "selected-ends"].forEach(id => map.setLayoutProperty(id, "visibility", v));
+  try {
+    showSelected("none");
+    map.setPixelRatio(Math.max(2, pixelRatio));   // sharp enough for paper
+    const pts = shown.flatMap(r => r.route.length ? r.route : [r.origin, r.dest].filter(Boolean));
+    if (!pts.length) throw new Error("No routes to draw");
+    fitTo(pts, false);
+    await new Promise(resolve => {
+      map.once("idle", resolve);
+      setTimeout(resolve, MAP_WAIT_MS);   // slow connection: use what has loaded
+      map.triggerRepaint();
+    });
+    const from = map.getCanvas(), to = document.getElementById("print-map");
+    to.width = from.width;
+    to.height = from.height;
+    map.redraw();   // the map's picture can only be copied right after it draws
+    to.getContext("2d").drawImage(from, 0, 0);
+  } finally {
+    showSelected("visible");
+    map.setPixelRatio(pixelRatio);
+    map.jumpTo(camera);
+  }
+}
+
+document.getElementById("save-pdf").addEventListener("click", async e => {
+  const button = e.currentTarget;
+  button.disabled = true;
+  button.textContent = "Preparing…";
+  let hasMap = true;
+  try {
+    await Promise.race([
+      drawPrintMap(),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("Map took too long")), MAP_WAIT_MS + 2000)),
+    ]);
+  } catch (err) {
+    hasMap = false;   // the rest of the PDF is still worth saving
+    console.warn("Saving the PDF without the map.", err);
+  }
+  document.body.classList.toggle("no-map-picture", !hasMap);
+  button.disabled = false;
+  button.textContent = "Save as PDF";
+  window.print();
+});
 
 // --------------------------------------------------
 // Station list (for links to Station Savant pages)
