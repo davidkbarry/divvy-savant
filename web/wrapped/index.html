@@ -41,6 +41,21 @@
   #status { text-align: center; margin: 12px 0 0; min-height: 1.2em; }
   #status.warn { color: var(--red); }
 
+  /* Loading screen: a turning bike wheel over the page. Clicks and drops go
+     through it, so it can appear while a drag is still going on. */
+  #loading {
+    position: fixed; inset: 0; z-index: 50; pointer-events: none;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: rgba(255, 255, 255, 0.96); text-align: center; padding: 24px;
+  }
+  #loading[hidden] { display: none; }
+  #loading .wheel { width: 88px; height: 88px; margin-bottom: 16px; animation: wheel-turn 1.4s linear infinite; }
+  #loading .wheel svg { display: block; width: 100%; height: 100%; fill: none; stroke: var(--blue); }
+  #loading strong { font-size: 1.5rem; }
+  #loading-note { color: var(--muted); margin-top: 4px; min-height: 1.3em; font-variant-numeric: tabular-nums; }
+  @keyframes wheel-turn { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { #loading .wheel { animation: none; } }
+
   details.help { max-width: 720px; margin: 18px auto 0; border: 1px solid var(--line); padding: 10px 16px; }
   details.help summary { cursor: pointer; font-weight: 700; }
   details.help h3 { font-size: 1rem; margin: 14px 0 4px; }
@@ -188,6 +203,19 @@
   <p class="privacy no-print">Your emails never leave this browser. They're read on your computer, and nothing is uploaded or saved.</p>
   <p id="status"></p>
 
+  <!-- Shown by showLoading() while emails arrive and are read. -->
+  <div id="loading" class="no-print" hidden>
+    <div class="wheel" aria-hidden="true">
+      <svg viewBox="0 0 48 48">
+        <circle cx="24" cy="24" r="21" stroke-width="4"></circle>
+        <path stroke-width="1.2" d="M24 3v42M3 24h42M9.2 9.2l29.6 29.6M38.8 9.2L9.2 38.8"></path>
+        <circle cx="24" cy="24" r="3.5" fill="#fff" stroke-width="2.5"></circle>
+      </svg>
+    </div>
+    <strong id="loading-title" role="status"></strong>
+    <div id="loading-note" aria-hidden="true"></div>
+  </div>
+
   <details class="help no-print">
     <summary>How do I get my receipt emails?</summary>
     <p class="small muted">Every Divvy ride sends an email titled "Ride Receipt" from no-reply@updates.divvybikes.com. Search your inbox for <b>Ride Receipt divvybikes</b> first.</p>
@@ -306,6 +334,8 @@ const TOP_N = 8;             // rows in each top list
 const LAKEFRONT_TRAIL_MI = 18;
 const MAP_WAIT_MS = 8000;    // longest "Save as PDF" waits for the map
 const PAGE_TITLE = document.title;
+const LOADING_MIN_MS = 600;  // shortest time the loading screen shows, so it doesn't just flash
+const DROP_WAIT_MS = 700;    // a drag that goes quiet this long has been let go
 
 const { BASEMAP, el, MONTHS } = Site;
 const METERS_PER_MILE = 1609.344;
@@ -385,14 +415,41 @@ function setStatus(text, warn = false) {
   status.className = warn ? "warn" : "";
 }
 
+const loading = document.getElementById("loading");
+function showLoading(title, note = "") {
+  const titleBox = document.getElementById("loading-title");
+  if (titleBox.textContent !== title) titleBox.textContent = title;
+  document.getElementById("loading-note").textContent = note;
+  loading.hidden = false;
+}
+function hideLoading() {
+  loading.hidden = true;
+  document.getElementById("loading-title").textContent = "";
+}
+const pause = ms => new Promise(r => setTimeout(r, ms));
+
+// Reads the files with the loading screen up, and always takes it down again.
 async function addFiles(fileList) {
   const files = [...fileList];
-  if (!files.length) return;
+  if (!files.length) { hideLoading(); return; }
+  const started = performance.now();
+  setStatus("");
+  showLoading("Building your Divvy Wrapped…");
+  try {
+    await readFiles(files, started);
+  } finally {
+    hideLoading();
+  }
+}
+
+async function readFiles(files, started) {
   let added = 0, dupes = 0, skipped = 0, failed = [];
   for (let i = 0; i < files.length; i++) {
     const f = files[i];
-    setStatus(`Reading ${i + 1} of ${files.length}: ${f.name}`);
-    const results = Receipts.readFile(f.name, await f.arrayBuffer());
+    showLoading("Building your Divvy Wrapped…", `Reading ${i + 1} of ${files.length}`);
+    let results;
+    try { results = Receipts.readFile(f.name, await f.arrayBuffer()); }
+    catch (err) { results = [{ error: String(err) }]; }   // e.g. one email dragged from Outlook
     for (const res of results) {
       if (res.ride) {
         const key = rideKey(res.ride);
@@ -402,8 +459,9 @@ async function addFiles(fileList) {
       else skipped++;
     }
     // Let the page repaint during big batches.
-    if (i % 25 === 24) await new Promise(r => setTimeout(r));
+    if (i % 25 === 24) await pause(0);
   }
+  await pause(Math.max(0, LOADING_MIN_MS - (performance.now() - started)));
   const parts = [`Added ${plural(added, "ride")}`];
   if (dupes) parts.push(`${plural(dupes, "duplicate")} skipped`);
   if (skipped) parts.push(`${plural(skipped, "email")} that weren't Divvy ride receipts skipped`);
@@ -428,6 +486,25 @@ drop.addEventListener("drop", e => addFiles(e.dataTransfer.files));
 // Files dropped anywhere else on the page shouldn't open in the tab.
 window.addEventListener("dragover", e => e.preventDefault());
 window.addEventListener("drop", e => { e.preventDefault(); if (e.target !== drop && !drop.contains(e.target)) addFiles(e.dataTransfer.files); });
+
+// Chrome collects emails dragged from Outlook before it tells the page they
+// were dropped, which takes a while for a lot of them. Until then the only sign
+// is that "dragover", which repeats for as long as something is held over the
+// page, goes quiet without a "dragleave". Show the loading screen from there.
+let quietTimer = null;
+function endDrag() { clearTimeout(quietTimer); quietTimer = null; hideLoading(); }
+window.addEventListener("dragover", () => {
+  endDrag();
+  quietTimer = setTimeout(() => {
+    showLoading("Receiving your emails…", "This can take a moment");
+    quietTimer = setTimeout(endDrag, 120000);   // in case the drop never comes
+  }, DROP_WAIT_MS);
+});
+// Moving to another part of the page also sends a "dragleave", but the next
+// "dragover" starts the wait again. A click means the drag is over.
+window.addEventListener("dragleave", endDrag);
+window.addEventListener("pointerdown", () => { if (quietTimer) endDrag(); });
+window.addEventListener("drop", () => { clearTimeout(quietTimer); quietTimer = null; }, true);
 
 document.getElementById("clear").addEventListener("click", () => {
   rides.clear(); selectedKey = null; year = "all";
