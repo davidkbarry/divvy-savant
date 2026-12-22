@@ -2,6 +2,7 @@ import getpass
 import json
 from datetime import datetime, timezone
 from pathlib import Path
+import keyring
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -69,8 +70,12 @@ for station in stations:
     ))
 
 
-password = getpass.getpass("PostgreSQL password: ")
+password = keyring.get_password("DivvyWorkbench", "postgres")
 
+if password is None:
+    raise RuntimeError(
+        "PostgreSQL credentials not found in Windows Credential Manager."
+    )
 
 insert_sql = """
     INSERT INTO stations (
