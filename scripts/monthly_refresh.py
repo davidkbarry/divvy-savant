@@ -14,18 +14,17 @@ Steps (stops at the first failure):
     3. load_community_areas.py   -> rebuilds `community_areas`,
                                     `station_community_areas`
     4. build_app_tables.py       -> rebuilds `trips_matched`, `station_daily_usage`
-    5. copy_to_neon.py           -> copies the app tables to Neon (hosted app)
-    6. export_station_map_json.py -> rebuilds web\\station_map\\json\\
+    5. export_station_map_json.py -> rebuilds web\\station_map\\json\\
                                     (JavaScript `Station Map` page; the
                                     homepage reads its stations.json too)
-    7. export_homepage_json.py   -> rebuilds web\\json\\trends.json
+    6. export_homepage_json.py   -> rebuilds web\\json\\trends.json
                                     (JavaScript homepage)
-    8. export_station_pages_json.py -> rebuilds web\\station\\json\\
+    7. export_station_pages_json.py -> rebuilds web\\station\\json\\
                                     (JavaScript `Station Savant` pages)
-    9. export_trip_explorer_json.py -> rebuilds web\\trip_explorer\\json\\
+    8. export_trip_explorer_json.py -> rebuilds web\\trip_explorer\\json\\
                                     (JavaScript `Trip Explorer` page)
 
-Steps 6 to 9 only write files. To update the live pages on GitHub Pages,
+Steps 5 to 8 only write files. To update the live pages on GitHub Pages,
 commit `web/station_map/json`, `web/json`, `web/station/json` and
 `web/trip_explorer/json` and push afterwards (printed at the end as a
 reminder).
@@ -65,11 +64,10 @@ SCRIPT_STEPS = [
     (2, "build_station_matches.py"),
     (3, "load_community_areas.py"),
     (4, "build_app_tables.py"),
-    (5, "copy_to_neon.py"),
-    (6, "export_station_map_json.py"),
-    (7, "export_homepage_json.py"),
-    (8, "export_station_pages_json.py"),
-    (9, "export_trip_explorer_json.py"),
+    (5, "export_station_map_json.py"),
+    (6, "export_homepage_json.py"),
+    (7, "export_station_pages_json.py"),
+    (8, "export_trip_explorer_json.py"),
 ]
 TOTAL_STEPS = 1 + len(SCRIPT_STEPS)
 
@@ -192,8 +190,8 @@ print(f"Step time: {time.time() - step_start:.0f}s")
 
 
 # --------------------------------------------------
-# 2-9. Rebuild matching, community areas and app tables, copy to Neon,
-#      export the data for the JavaScript pages
+# 2-8. Rebuild matching, community areas and app tables, then export the
+#      data for the JavaScript pages
 # --------------------------------------------------
 
 for step, script in SCRIPT_STEPS:
