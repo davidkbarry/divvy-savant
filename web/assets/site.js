@@ -221,7 +221,7 @@ const Site = (() => {
       link("Divvy", "https://divvybikes.com/system-data"),
       " and the City of Chicago. Made by ",
       link("David Barry", "https://github.com/davidkbarry"),
-      ".");
+      ". Trip data updated monthly, station status data updated every 15 minutes.");
     document.body.append(footer);
   }
 
