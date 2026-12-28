@@ -20,6 +20,9 @@
   :root {
     --arrivals: #257de0;     /* SERIES_COLORS["light"] in station_savant.py */
     --departures: #f47230;
+    --classic: #00a888;      /* bar graphs in Bike & Dock Dashboard */
+    --ebike: #6a4ce2;
+    --dock: #d5dde3;
   }
   .wrap { max-width: 1400px; margin: 0 auto; padding: 0 24px; }
   .caption { color: var(--muted); font-size: 0.82rem; line-height: 1.45; margin: 8px 0 0; }
@@ -28,7 +31,7 @@
 
   .message { padding: 40px 0; font-size: 1.2rem; text-align: center; color: var(--muted); }
 
-  /* Above the fold: three cards of equal height. */
+  /* Above the fold: three cards of equal height, then the Bike & Dock Dashboard. */
   .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; align-items: stretch; margin-top: 8px; }
   .card { border: 1px solid var(--blue); padding: 16px; min-width: 0; }
 
@@ -70,6 +73,12 @@
   }
   .tt-toggle:hover, .tt-toggle:focus-visible { text-decoration-style: solid; outline: none; }
   #trip-map { height: 380px; }
+
+  /* Bike & Dock Dashboard: a fourth card, across the page under the three. */
+  .card-wide { grid-column: 1 / -1; }
+  .avail-now { font-size: 1.35rem; text-align: center; }
+  .avail-asof { text-align: center; margin: 2px 0 16px; }
+  .avail-hour text { font-size: 11px; font-variant-numeric: tabular-nums; pointer-events: none; }
 
   /* Charts and tables below the fold. */
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
@@ -139,6 +148,24 @@
         <div id="trip-map"></div>
         <p class="caption" id="trip-caption"></p>
       </section>
+
+      <section class="card card-wide" id="avail-card">
+        <h3>Bike &amp; Dock Dashboard</h3>
+        <div class="avail-now" id="avail-now">Now: loading…</div>
+        <p class="caption avail-asof" id="avail-asof"></p>
+        <div id="avail-hours" hidden>
+          <div class="legend">
+            <span style="--c: var(--classic)">Classic bikes</span>
+            <span style="--c: var(--ebike)">E-bikes</span>
+            <span style="--c: var(--dock)">Open docks</span>
+          </div>
+          <div class="two">
+            <div class="chart"><div class="chart-title" id="avail-wkd-title"></div><div id="avail-wkd"></div></div>
+            <div class="chart"><div class="chart-title" id="avail-wke-title"></div><div id="avail-wke"></div></div>
+          </div>
+        </div>
+        <p class="caption" id="avail-caption"></p>
+      </section>
     </div>
 
     <div id="below">
@@ -151,8 +178,7 @@
         <div class="chart"><div class="chart-title" id="hour-wkd-title"></div><div id="hour-wkd"></div></div>
         <div class="chart"><div class="chart-title" id="hour-wke-title"></div><div id="hour-wke"></div></div>
       </div>
-      <p class="caption">Same period as the monthly stats below; weekends are Sat–Sun,
-        holidays count as weekdays. Departures are counted by start hour and day,
+      <p class="caption">Same period as the monthly stats below; weekends are Sat–Sun. Departures are counted by start hour and day,
         arrivals by end hour and day.</p>
 
       <h2>Monthly stats</h2>
@@ -182,6 +208,11 @@ const META_URL = "json/meta.json";                      // export_station_pages_
 const STATION_DIR = "json/stations/";
 const MAP_STATIONS_URL = "../station_map/json/stations.json";  // export_station_map_json.py
 const TRIP_EXPLORER_URL = "../trip_explorer/";
+const AVAILABILITY_DIR = "json/availability/";          // export_station_availability_json.py
+// Divvy's live station status feed (updated about once a minute): the same
+// feed the Station Status Collector loads into `station_status`. Divvy lets
+// any website read it, so the page needs no server for it.
+const LIVE_STATUS_URL = "https://gbfs.lyft.com/gbfs/2.3/chi/en/station_status.json";
 
 // Shared helpers from assets/site.js.
 const { BASEMAP, REGION_LABELS, el, MONTHS, toDate, toISO, fmtDate } = Site;
@@ -283,6 +314,12 @@ function showTip(event, lines) {
 }
 const hideTip = () => tooltip.style("display", "none");
 
+// Charts are drawn to the page width; redraw them when it changes.
+function onResize(draw) {
+  let timer;
+  window.addEventListener("resize", () => { clearTimeout(timer); timer = setTimeout(draw, 200); });
+}
+
 // --------------------------------------------------
 // Left card: location map, bio, yearly table
 // --------------------------------------------------
@@ -347,9 +384,8 @@ function renderYearly(s, meta) {
     "<thead><tr><th>Year</th><th>Arrivals</th><th>Departures</th><th>Total</th><th>Rush hour %</th></tr></thead>" +
     `<tbody>${body}</tbody>`;
   $("yr-caption").textContent =
-    "Avg per day in parentheses: loaded days the station was in service that year, " +
-    "including days with no trips. Rush hour % is the share of all arrivals and " +
-    `departures that fall on a weekday (Mon–Fri) from ${meta.rush_hour_label}; holidays count as weekdays.`;
+    "Avg per day in parentheses. Rush hour % is the share of all arrivals and " +
+    `departures that fall on a weekday (Mon–Fri) from ${meta.rush_hour_label}.`;
 }
 
 // --------------------------------------------------
@@ -509,10 +545,140 @@ function renderTripMap(s, meta, mapStations) {
 }
 
 // --------------------------------------------------
-// Below the fold: hourly bars, monthly stats, daily line
+// Bike & Dock Dashboard: bikes and docks now, and the average by hour
 // --------------------------------------------------
 
 const hourLabel = h => `${h % 12 || 12}${h < 12 ? "a" : "p"}`;
+
+// [label, bar color, color of the number on the bar], in the order of the
+// values in the availability files.
+const AVAILABILITY_SERIES = [
+  ["Classic bikes", "var(--classic)", "var(--ink)"],
+  ["E-bikes", "var(--ebike)", "#fff"],
+  ["Open docks", "var(--dock)", "var(--ink)"],
+];
+
+function renderAvailability(s) {
+  if (s.is_retired) { $("avail-card").hidden = true; return; }
+  renderAvailabilityNow(s.station_id);
+  renderAvailabilityHours(s.station_id);
+}
+
+async function renderAvailabilityNow(stationId) {
+  const now = $("avail-now"), asOf = $("avail-asof");
+  let feed;
+  try {
+    const res = await fetch(LIVE_STATUS_URL, { cache: "no-cache" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    feed = await res.json();
+  } catch (err) {
+    console.warn("Couldn't load Divvy's live station status feed.", err);
+    now.textContent = "Now: not available";
+    asOf.textContent = "Couldn't load Divvy's live feed. Reload the page to try again.";
+    return;
+  }
+
+  const time = new Date(feed.last_updated * 1000)
+    .toLocaleTimeString("en-US", { timeZone: "America/Chicago", hour: "numeric", minute: "2-digit" });
+
+  const st = feed.data.stations.find(x => x.station_id === stationId);
+  if (!st) { now.textContent = "Now: this station isn't in Divvy's live feed"; return; }
+  if (!st.is_installed) { now.textContent = "Now: out of service"; return; }
+  // num_bikes_available counts classic bikes and e-bikes, but not scooters.
+  const ebikes = st.num_ebikes_available || 0;
+  const parts = [plural(st.num_bikes_available - ebikes, "classic bike"), plural(ebikes, "e-bike"),
+                 plural(st.num_docks_available, "open dock")];
+  // Non-breaking spaces, so a phone never splits "5" from "open docks".
+  now.replaceChildren("Now: ", el("b", "", parts.map(p => p.replace(/ /g, "\u00a0")).join(", ")));
+  if (!st.is_renting) asOf.append(" Not renting bikes right now.");
+  if (!st.is_returning) asOf.append(" Not accepting returns right now.");
+}
+
+async function renderAvailabilityHours(stationId) {
+  const res = await fetch(`${AVAILABILITY_DIR}${fileKey(stationId)}.json`).catch(() => null);
+  if (!res || !res.ok) {
+    $("avail-caption").textContent = "No averages by hour for this station yet.";
+    return;
+  }
+  const a = await res.json();
+  $("avail-hours").hidden = false;
+  $("avail-wkd-title").innerHTML = `<b>Weekdays</b> · avg over ${plural(a.weekday_days, "day")}`;
+  $("avail-wke-title").innerHTML = `<b>Weekends</b> · avg over ${plural(a.weekend_days, "day")}`;
+  $("avail-caption").textContent =
+    `Average number of Classic bikes, E-bikes, and open docks available during each hour, ${fmtDate(a.first_day)} – ${fmtDate(a.last_day)}.`;
+
+  const draw = () => {
+    const chicago = part => new Date().toLocaleString("en-US", { timeZone: "America/Chicago", ...part });
+    const hour = +chicago({ hour: "2-digit", hourCycle: "h23" });
+    const isWeekend = ["Sat", "Sun"].includes(chicago({ weekday: "short" }));
+    // Same scale on both charts.
+    const yMax = d3.max([...a.weekday, ...a.weekend], values => d3.sum(values || [])) || 1;
+    availabilityChart($("avail-wkd"), a.weekday, yMax, isWeekend ? null : hour);
+    availabilityChart($("avail-wke"), a.weekend, yMax, isWeekend ? hour : null);
+  };
+  draw();
+  onResize(draw);
+}
+
+// One bar per hour, 12a on the left to 11p on the right, stacked from the
+// bottom: classic bikes, e-bikes, open docks. Numbers of 10 or more are whole
+// on the bars, so they fit; the tooltip has the decimals, and any number that
+// doesn't fit on its part of the bar.
+function availabilityChart(container, rows, yMax, currentHour) {
+  const width = container.clientWidth || 600, height = 340;
+  const margin = { top: 10, right: 8, bottom: 38, left: 34 };
+  const x = d3.scaleBand().domain(d3.range(24)).range([margin.left, width - margin.right]).paddingInner(0.12);
+  const y = d3.scaleLinear().domain([0, yMax]).range([height - margin.bottom, margin.top]);
+  const barWidth = x.bandwidth();
+
+  const svg = d3.select(container).html("").append("svg").attr("viewBox", `0 0 ${width} ${height}`);
+  // Current hour: shaded from above its bar down through its label.
+  const pad = (x.step() - barWidth) / 2;
+  if (currentHour !== null) {
+    const shade = (w, top, bottom) => svg.append("rect").attr("fill", "#ffe08a")
+      .attr("x", x(currentHour) + (barWidth - w) / 2).attr("width", w).attr("y", top).attr("height", bottom - top);
+    shade(x.step(), 0, height - margin.bottom);
+    shade(Math.max(x.step(), 22), height - margin.bottom, height - 16);   // label: wider than a phone's bar
+  }
+  svg.append("g").attr("transform", `translate(${margin.left},0)`)
+    .call(d3.axisLeft(y).tickSizeOuter(0).ticks(Math.min(8, Math.ceil(yMax))));
+  // Every hour is labeled where there's room; otherwise every third one and
+  // the current one.
+  const labeled = d3.range(24).filter(hour => barWidth >= 18 || hour === currentHour ||
+    (hour % 3 === 0 && (currentHour === null || Math.abs(hour - currentHour) > 1)));
+  svg.append("g").attr("transform", `translate(0,${height - margin.bottom})`)
+    .call(d3.axisBottom(x).tickSizeOuter(0).tickValues(labeled).tickFormat(hourLabel))
+    .selectAll("text").filter(hour => hour === currentHour).style("font-weight", 700).style("fill", "var(--ink)");
+  svg.append("text").attr("x", (margin.left + width) / 2).attr("y", height - 4)
+    .attr("text-anchor", "middle").text("Hour of day");
+
+  rows.forEach((values, hour) => {
+    const column = svg.append("g").attr("class", "avail-hour").attr("transform", `translate(${x(hour)},0)`);
+    column.append("rect").attr("x", -pad).attr("width", x.step())   // hover area
+      .attr("height", height - margin.bottom).attr("fill", "transparent");
+    if (!values) return;
+
+    let start = 0;
+    values.forEach((value, i) => {
+      const [, color, textColor] = AVAILABILITY_SERIES[i];
+      const top = y(start + value), h = Math.max(0, y(start) - top - (start ? 2 : 0));  // 2 px gap between parts
+      start += value;
+      column.append("rect").attr("y", top).attr("width", barWidth).attr("height", h).style("fill", color);
+      const label = value < 9.95 ? fmt1(value) : fmt(Math.round(value));
+      if (h >= 14 && barWidth >= label.length * 5 + 1) {
+        column.append("text").attr("x", barWidth / 2).attr("y", top + h / 2).attr("dy", "0.35em")
+          .attr("text-anchor", "middle").style("fill", textColor).text(label);
+      }
+    });
+    column.on("mousemove", event => showTip(event, [`${hourLabel(hour)} average`,
+        ...values.map((value, i) => `${AVAILABILITY_SERIES[i][0]}: ${fmt1(value)}`)]))
+      .on("mouseleave", hideTip);
+  });
+}
+
+// --------------------------------------------------
+// Below the fold: hourly bars, monthly stats, daily line
+// --------------------------------------------------
 
 // Grouped bars (arrivals, departures) by hour, on a shared y-scale.
 function hourlyChart(container, rows, days, yMax) {
@@ -681,6 +847,7 @@ async function main() {
   renderYearly(s, meta);
   renderPercentiles(s, meta);
   renderTripMap(s, meta, mapStations);
+  renderAvailability(s);
 
   const total = s.total;
   if (!s.months || !total || total.departures + total.arrivals === 0) {
@@ -697,13 +864,7 @@ async function main() {
   const redrawHourly = renderHourly(s, monthDays);
   renderMonthly(s, meta);
   renderDaily(s, meta);
-
-  // Charts are drawn to the page width; redraw them when it changes.
-  let timer;
-  window.addEventListener("resize", () => {
-    clearTimeout(timer);
-    timer = setTimeout(() => { redrawHourly(); renderDaily(s, meta); }, 200);
-  });
+  onResize(() => { redrawHourly(); renderDaily(s, meta); });
 }
 
 main().catch(err => {

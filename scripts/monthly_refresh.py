@@ -23,8 +23,13 @@ Steps (stops at the first failure):
                                     (JavaScript `Station Savant` pages)
     8. export_trip_explorer_json.py -> rebuilds web\\trip_explorer\\json\\
                                     (JavaScript `Trip Explorer` page)
+    9. export_station_availability_json.py
+                                 -> rebuilds web\\station\\json\\availability\\
+                                    (Bike & Dock Dashboard card on the
+                                    `Station Savant` pages; reads
+                                    `station_status` on Neon)
 
-Steps 5 to 8 only write files. To update the live pages on GitHub Pages,
+Steps 5 to 9 only write files. To update the live pages on GitHub Pages,
 commit `web/station_map/json`, `web/json`, `web/station/json` and
 `web/trip_explorer/json` and push afterwards (printed at the end as a
 reminder).
@@ -68,6 +73,7 @@ SCRIPT_STEPS = [
     (6, "export_homepage_json.py"),
     (7, "export_station_pages_json.py"),
     (8, "export_trip_explorer_json.py"),
+    (9, "export_station_availability_json.py"),
 ]
 TOTAL_STEPS = 1 + len(SCRIPT_STEPS)
 
@@ -190,7 +196,7 @@ print(f"Step time: {time.time() - step_start:.0f}s")
 
 
 # --------------------------------------------------
-# 2-8. Rebuild matching, community areas and app tables, then export the
+# 2-9. Rebuild matching, community areas and app tables, then export the
 #      data for the JavaScript pages
 # --------------------------------------------------
 
