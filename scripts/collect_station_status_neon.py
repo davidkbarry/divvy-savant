@@ -1,11 +1,10 @@
 """
 Station Status Collector (Neon): download the station status feed and load
-it straight into the Neon database. Run every 15 minutes by the GitHub
+into the Neon database. Run every 15 minutes via the GitHub
 Actions workflow `.github/workflows/collect_station_status.yml`.
 
-Same feed checks and inserts as collect_station_status.py +
-load_station_status.py (which keep loading the local database from the
-laptop), except:
+Same logic as collect_station_status.py and load_station_status.py 
+(which keep loading the local database from my laptop), except:
   - no JSON file is saved; `station_status.raw_data` keeps each station's
     record, as locally
   - `source_file` is a label, github_actions/station_status_<Chicago
