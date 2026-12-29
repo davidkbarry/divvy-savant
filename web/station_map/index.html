@@ -152,13 +152,21 @@ const flowCache = new Map(); // n -> {went, came_from}, fetched on click
 // Map and SVG overlay
 // --------------------------------------------------
 
-const map = new maplibregl.Map({
+const map = Site.createMap({
   container: "map",
   style: BASEMAP,
   center: [-87.65, 41.88],
   zoom: 10.5,
   attributionControl: { compact: true },
 });
+if (!map) {
+  // This page is only a map, so point to the station search instead and stop
+  // here; the top bar and footer come from site.js and still work.
+  document.getElementById("window").remove();
+  document.querySelector("#panel-body .hint").textContent =
+    "Use the search box at the top of the page to open a station's page.";
+  throw new Error("Station Map stopped: no WebGL.");
+}
 map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
 
 // The SVG goes inside MapLibre's canvas container, so it moves with the map.

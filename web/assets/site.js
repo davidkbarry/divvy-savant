@@ -50,6 +50,27 @@ const Site = (() => {
   }
 
   // --------------------------------------------------
+  // Maps
+  // --------------------------------------------------
+  // A MapLibre map, or null if the browser can't draw one (WebGL is off).
+  // Then a note takes the map's place, so check for null before using the
+  // map: the rest of the page should still load. Takes the same options as
+  // maplibregl.Map; container must be an element's id. Only for pages that
+  // load MapLibre. Styles: .map-note in site.css.
+
+  function createMap(options) {
+    try {
+      return new maplibregl.Map(options);
+    } catch (err) {
+      console.warn("Couldn't draw the map.", err);
+      const box = document.getElementById(options.container);
+      box.classList.remove("maplibregl-map");   // MapLibre has already added it
+      box.replaceChildren(el("p", "map-note", "Maps need WebGL, which isn't available in this browser."));
+      return null;
+    }
+  }
+
+  // --------------------------------------------------
   // Station search box
   // --------------------------------------------------
   // Suggestions appear as you type. Every typed word must appear in the
@@ -228,5 +249,5 @@ const Site = (() => {
   document.addEventListener("DOMContentLoaded", () => { addTopbar(); addFooter(); });
 
   return { BASEMAP, ROOT, REGION_ORDER, REGION_LABELS, el, MONTHS, toDate, toISO, fmtDate,
-           setupStationSearch };
+           createMap, setupStationSearch };
 })();

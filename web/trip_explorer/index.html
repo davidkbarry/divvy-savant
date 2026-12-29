@@ -555,10 +555,11 @@ const SIDE_WORDS = {
 let map, mapReady = false, lastResult = null, lastFit = "";
 
 function setupMap() {
-  map = new maplibregl.Map({
+  map = Site.createMap({
     container: "map", style: BASEMAP, center: [-87.65, 41.88], zoom: 10,
     attributionControl: { compact: true },
   });
+  if (!map) return;             // mapReady stays false, so nothing below draws on it
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
   map.scrollZoom.disable();
   map.on("click", () => map.scrollZoom.enable());
@@ -607,7 +608,7 @@ function dotSide() {
 }
 
 function drawMap() {
-  $("map-side").hidden = !lastResult || isStation(state.from) || isStation(state.to);
+  $("map-side").hidden = !map || !lastResult || isStation(state.from) || isStation(state.to);
   for (const b of $("map-side").children) {
     b.classList.toggle("on", b.dataset.side === state.mapSide);
     b.setAttribute("aria-pressed", b.dataset.side === state.mapSide);

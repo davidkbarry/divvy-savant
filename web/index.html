@@ -132,13 +132,14 @@ const stationUrl = id => STATION_PAGE_URL + encodeURIComponent(id);
 // unlike the Station Map page, which draws its dots with D3.
 
 function setupMap(stations) {
-  const map = new maplibregl.Map({
+  const map = Site.createMap({
     container: "map",
     style: BASEMAP,
     center: [-87.65, 41.89],
     zoom: 10.6,
     attributionControl: { compact: true },
   });
+  if (!map) return;
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
   map.scrollZoom.disable();  // so scrolling the page doesn't zoom the map
   map.on("click", () => map.scrollZoom.enable());

@@ -95,6 +95,13 @@ a { color: var(--blue); }
 .ss-large .ss-list { left: 0; width: auto; }
 .ss-large .ss-list li { padding: 7px 10px; }
 
+/* Shown in place of a map when the browser can't draw one (Site.createMap()
+   in site.js). */
+.map-note {
+  height: 100%; margin: 0; padding: 16px; display: flex; align-items: center; justify-content: center;
+  text-align: center; font-size: 0.9rem; color: var(--muted); background: var(--soft);
+}
+
 footer { color: var(--muted); font-size: 0.8rem; }
 
 /* Site footer, added to every page by site.js. */
