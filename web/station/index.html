@@ -74,6 +74,12 @@
   .tt-toggle:hover, .tt-toggle:focus-visible { text-decoration-style: solid; outline: none; }
   #trip-map { height: 380px; }
 
+  /* Shown in place of a map when the browser can't draw it (createMap()). */
+  .map-note {
+    height: 100%; margin: 0; padding: 16px; display: flex; align-items: center; justify-content: center;
+    text-align: center; font-size: 0.9rem; color: var(--muted); background: var(--soft);
+  }
+
   /* Bike & Dock Dashboard: a fourth card, across the page under the three. */
   .card-wide { grid-column: 1 / -1; }
   .avail-now { font-size: 1.35rem; text-align: center; }
@@ -320,15 +326,30 @@ function onResize(draw) {
   window.addEventListener("resize", () => { clearTimeout(timer); timer = setTimeout(draw, 200); });
 }
 
+// A MapLibre map, or null if the browser can't draw one (WebGL is off). Then
+// a note takes the map's place, and the rest of the page still loads.
+function createMap(options) {
+  try {
+    return new maplibregl.Map(options);
+  } catch (err) {
+    console.warn("Couldn't draw the map.", err);
+    const box = $(options.container);
+    box.className = "";   // MapLibre has already added its own
+    box.replaceChildren(el("p", "map-note", "Maps need WebGL, which isn't available in this browser."));
+    return null;
+  }
+}
+
 // --------------------------------------------------
 // Left card: location map, bio, yearly table
 // --------------------------------------------------
 
 function renderLocationMap(s) {
-  const map = new maplibregl.Map({
+  const map = createMap({
     container: "loc-map", style: BASEMAP, center: [s.lon, s.lat], zoom: 15,
     interactive: false, attributionControl: { compact: true },
   });
+  if (!map) return;
   map.on("load", () => {
     map.addSource("here", { type: "geojson", data: { type: "Point", coordinates: [s.lon, s.lat] } });
     map.addLayer({ id: "here", type: "circle", source: "here", paint: {
@@ -472,10 +493,11 @@ function renderTripMap(s, meta, mapStations) {
   }
   let mode = "went";
 
-  const map = new maplibregl.Map({
+  const map = createMap({
     container: "trip-map", style: BASEMAP, center: [s.lon, s.lat], zoom: 12,
     attributionControl: { compact: true },
   });
+  if (!map) { $("trip-toggle").disabled = true; return; }
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
   map.scrollZoom.disable();
   map.on("click", () => map.scrollZoom.enable());
