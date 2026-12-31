@@ -164,7 +164,7 @@ const Site = (() => {
     ["trip_explorer", "Trip Explorer", "trip_explorer/"],
     ["wrapped", "Divvy Wrapped", "wrapped/"],
   ];
-  const LOGO = "assets/divvy_savant_logo_underconst.png";
+  const LOGO = "assets/divvy_savant_logo_v1.png";
   const STATIONS_URL = "station_map/json/stations.json";   // export_station_map_json.py
   const STATION_PAGE_URL = "station/?station=";
 
